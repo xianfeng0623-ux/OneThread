@@ -57,6 +57,9 @@ class Delivery(unittest.TestCase):
         sign(self.folder,'stable',self.key,self.public)
         msg=(self.folder/'updates.json').read_bytes()
         self.assertEqual(pkg.verify(msg,self.public,'stable'),self.feed)
+        for line in (self.folder/'SHA256.txt').read_text('utf8').splitlines():
+            digest,name=line.split('  ',1)
+            self.assertEqual(pkg.digest(self.folder/name),digest)
         with self.assertRaises(ValueError):pkg.verify(msg,self.public,'beta')
         forged=dict(json.loads(msg),body=base64.b64encode(b'{}').decode())
         with self.assertRaises(InvalidSignature):pkg.verify(json.dumps(forged),self.public,'stable')
@@ -114,6 +117,101 @@ class Delivery(unittest.TestCase):
             apply.assert_not_called()
             service.command({'op':'rollback','confirmed':True},None)
             apply.assert_called_once_with(True,None)
+
+    def setup_user(self,mode='ask'):
+        import knowledge_spaces
+        root=self.root/'installed'
+        root.mkdir()
+        (root/'VERSION').write_text('1.1.0')
+        (root/'release.pub').write_text(self.public)
+        (root/'.onethread-install').write_bytes(b'test')
+        (root/'installed.json').write_bytes(pkg.canonical(dict(version='1.1.0',packages={})))
+        base=self.root/'settings'
+        self.enterContext(patch.multiple(service,ROOT=root,BASE=base,PREF=base/'settings.json',
+            CACHE=base/'cache',OLD=self.root/'old',NEXT=self.root/'next',feed=None,
+            STATE=dict(stage='idle'),is_available=True))
+        self.enterContext(patch.object(service.env,'CHANNEL','stable'))
+        self.enterContext(patch.dict(knowledge_spaces.active,id='home'))
+        service.save(dict(mode=mode))
+        sign(self.folder,'stable',self.key,self.public)
+        self.raw=(self.folder/'updates.json').read_bytes()
+        def open_feed(url):
+            self.assertEqual(url,pkg.ORIGIN+'/latest/download/updates.json')
+            return Response(self.raw,0)
+        return self.enterContext(patch.object(pkg,'remote',side_effect=open_feed))
+
+    def test_daily_check_and_verified_cache_after_restart(self):
+        remote=self.setup_user()
+        service.check(True)
+        self.assertEqual(service.describe()['next'],VERSION)
+        self.assertEqual(service.STATE['stage'],'checked')
+        service.STATE=dict(stage='idle')
+        service.feed=None
+        service.check(True)
+        self.assertEqual(service.describe()['next'],VERSION)
+        self.assertEqual(remote.call_count,1)
+        service.command({'op':'skip'},None)
+        service.check(True)
+        self.assertEqual(service.STATE['stage'],'idle')
+        with patch.object(service.time,'time',return_value=service.preferences()['checked']+86401):
+            service.check(True)
+        self.assertEqual(remote.call_count,2)
+        self.assertEqual(service.STATE['stage'],'idle')
+        service.check(False)
+        self.assertEqual(service.STATE['stage'],'checked')
+
+    def test_manual_policy_and_concurrent_check(self):
+        remote=self.setup_user('manual')
+        service.check(True)
+        remote.assert_not_called()
+        def checking(url):
+            self.assertEqual(service.command({'op':'status'},None)['stage'],'checking')
+            service.check(False)
+            return Response(self.raw,0)
+        remote.side_effect=checking
+        service.check(False)
+        remote.assert_called_once()
+        self.assertEqual(service.STATE['stage'],'checked')
+
+    def test_no_automatic_install_or_optional_additions(self):
+        self.setup_user('download')
+        fetch_file=pkg.fetch
+        def fetch(url,item,cache,progress):
+            self.assertIn('/download/v'+VERSION+'/',url)
+            return fetch_file(url,item,cache,progress,opener=lambda _,n:Response((self.folder/item['name']).read_bytes(),n))
+        with patch.object(pkg,'fetch',fetch),              patch.object(service,'apply') as apply,patch.object(service.threading.Thread,'start',lambda t:t.run()):
+            service.check(True)
+            self.assertEqual(service.STATE['stage'],'ready')
+            self.assertEqual(set(service.STATE['choice']['wanted']),set(pkg.REQUIRED))
+            self.assertTrue((service.NEXT/'installed.json').is_file())
+            service.command({'op':'apply'},None)
+            apply.assert_not_called()
+            service.command({'op':'apply','confirmed':True},None)
+            apply.assert_called_once_with(False,None)
+
+    def test_bad_signed_cache_cannot_start_download(self):
+        remote=self.setup_user('download')
+        bad=json.loads(self.raw)
+        bad['body']=base64.b64encode(b'{}').decode()
+        self.raw=pkg.canonical(bad)
+        (service.BASE/'last-signed.json').write_bytes(self.raw)
+        service.save(dict(mode='download',checked=int(service.time.time())))
+        with patch.object(service,'start') as start:
+            service.check(True)
+            remote.assert_called_once()
+            self.assertEqual(service.STATE['stage'],'error')
+            self.assertIn('签名',service.STATE['error'])
+            start.assert_not_called()
+
+    def test_background_schedule_obeys_shutdown(self):
+        self.setup_user()
+        from unittest.mock import Mock
+        stop=Mock()
+        stop.wait.side_effect=[False,False,True]
+        with patch.object(service.threading.Thread,'start',lambda t:t.run()),patch.object(service,'check') as check:
+            service.schedule(stop)
+            self.assertEqual(check.call_count,2)
+            check.assert_called_with(True)
 
     def test_private_data_not_eligible_for_commit(self):
         for name in ['.env','runtime/file','User Data/Login Data','sample.dpapi','x/.ssh/key','app/user.session']:

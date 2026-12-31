@@ -27,6 +27,10 @@ def sign(folder,channel,key,public):
         if p.name=='SHA256.txt':continue
         if f'{pkg.digest(p)}  {p.name}' not in (folder/'SHA256.txt').read_text('utf8').splitlines():
             raise ValueError('Build hash mismatch')
+    # Keep the published name stable when GitHub normalizes asset filenames.
+    (folder/'使用说明.md').rename(folder/'README-zh-CN.md')
+    sums=folder/'SHA256.txt'
+    sums.write_bytes(sums.read_bytes().replace('使用说明.md'.encode(),b'README-zh-CN.md'))
     (folder/'updates.json').write_bytes(envelope)
     with (folder/'SHA256.txt').open('a',encoding='utf8') as out:
         out.write(hashlib.sha256(envelope).hexdigest()+'  updates.json\n')

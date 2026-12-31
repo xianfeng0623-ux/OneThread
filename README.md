@@ -33,7 +33,7 @@
 
 [Windows 自动检查](https://github.com/xianfeng0623-ux/OneThread/actions/workflows/ci.yml) · [正式发行记录](https://github.com/xianfeng0623-ux/OneThread/releases) · [更新记录](CHANGELOG.md)
 
-**请确认发行页的 Assets 中确实有安装程序。** 早期版本可能只列出 SHA256.txt 和 GitHub 自动生成的源码压缩包。校验文件和源码压缩包都不能直接安装。候选版通过验证及维护者确认后才会发布。
+**请确认发行页的 Assets 中确实有安装程序。** 从 1.1.0 及以前版本升级，请手动安装一次带更新公钥的新版。个人空间的「设置 → 版本与组件」支持每天检查、手动检查、按组件自动下载，安装仍需用户确认。早期版本可能只列出 SHA256.txt 和 GitHub 自动生成的源码压缩包。校验文件和源码压缩包都不能直接安装。候选版通过验证及维护者确认后才会发布。
 
 - 标准版文件名以 standard-x64.exe 结尾，包含本地语义检索与平台连接组件。
 - 完整版以 full-x64.exe 结尾，另含本地语音转写和 Mem0 环境。
