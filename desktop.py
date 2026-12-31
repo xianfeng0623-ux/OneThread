@@ -28,11 +28,11 @@ HOST=f'127.0.0.1:{PORT}'
 BASE='http://'+HOST
 last_seen=time.monotonic()
 def ui_revision():
-    return str(max(p.stat().st_mtime_ns for p in build.ROOT.iterdir() if p.suffix in ('.js','.html','.css') or p.name=='build.py'))
+    return str(max(p.stat().st_mtime_ns for p in (*build.ROOT.iterdir(),*build.UI.iterdir()) if p.suffix in ('.js','.html','.css') or p.name=='build.py'))
 def revision():
     paths=[build.DB,build.DB.parent/'library'/'research.db']
     paths+= [P(str(p)+'-wal') for p in paths]
-    paths+=sorted(p for p in build.ROOT.iterdir() if p.suffix in ('.js','.html','.css') or p.name=='build.py')
+    paths+=sorted(p for p in (*build.ROOT.iterdir(),*build.UI.iterdir()) if p.suffix in ('.js','.html','.css') or p.name=='build.py')
     return '-'.join(str(p.stat().st_mtime_ns) if p.exists() else '0' for p in paths)
 def status():
     if spaces.active!=spaces.MAIN:return {'state':None}
@@ -48,7 +48,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def do_POST(self):
         global last_seen
-        if (self.path not in ('/spaces','/tray-reminders','/research-backup','/memory-recall','/web-search','/source-account','/model','/research','/local-search','/mind-sort','/agent-config','/chat-ocr') or self.headers.get('Host')!=HOST or
+        if (self.path not in ('/updates','/spaces','/tray-reminders','/research-backup','/memory-recall','/web-search','/source-account','/model','/research','/local-search','/mind-sort','/agent-config','/chat-ocr') or self.headers.get('Host')!=HOST or
                 self.headers.get('Origin')!=BASE or self.headers.get('Sec-Fetch-Site')!='same-origin' or
                 self.headers.get('Content-Type')!='application/json' or self.headers.get('X-Shiwen')!='1'):
             self.send_error(403)
@@ -58,7 +58,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             size={'/research-backup':17*1024*1024,'/memory-recall':2_500_000,'/research':8_000_000,'/model':18_200_000,'/chat-ocr':4_501_000,'/local-search':2_500_000,'/mind-sort':2_500_000}
             if not 0<count<=size.get(self.path,120000):raise ValueError()
             body=json.loads(self.rfile.read(count))
-            if self.path=='/web-search':
+            if self.path=='/updates':
+                from app.updater.service import command
+                result=command(body,shutdown)
+            elif self.path=='/web-search':
                 import web_search
                 try:result=web_search.command(body)
                 except ValueError as ex:result={'error':str(ex)[:100] if type(ex) is ValueError else '网页搜索配置无效'}

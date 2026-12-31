@@ -49,3 +49,42 @@ Thumbs.db
 
 # --- Windows launcher (built from tools/Launcher.cs, shipped in Releases) ---
 /一线千寻.exe
+
+# Never stage local profiles, release credentials, caches or generated packages.
+**/private/
+**/secrets/
+**/credentials/
+**/User Data/
+**/Local Storage/
+**/Session Storage/
+**/Network/Cookies*
+**/Local State
+**/Login Data*
+**/Cookies*
+*.sqlite*
+*.db-*
+*.p12
+*.p8
+*.jks
+*.ovpn
+*.kdbx
+*.session*
+*.dmp
+*.har
+*.nupkg
+*.zip
+*.7z
+*.tar*
+.npmrc
+.pypirc
+.netrc
+.git-credentials
+id_rsa*
+id_ed25519*
+/.work/
+/.cache/
+/.venvs/
+/channel.txt
+/.onethread*
+/installed.json
+/connectors/shiwen-cruise/models/

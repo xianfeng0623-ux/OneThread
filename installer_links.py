@@ -6,9 +6,11 @@ def apply(root, folders, uninstall):
     from win32com.shell import shell
     from win32com.propsys import propsys,pscon
     import pythoncom
+    beta=(root/'channel.txt').is_file() and (root/'channel.txt').read_text().strip()=='beta'
+    title='一线千寻 Beta' if beta else '一线千寻'
     for folder in folders:
         for path in folder.glob('一线千寻*.lnk'):
-            if path.stem!='一线千寻' and not (uninstall and path.stem.startswith('一线千寻-')):continue
+            if path.stem!=title and not (uninstall and path.stem.startswith(title+'-')):continue
             try:
                 link=pythoncom.CoCreateInstance(shell.CLSID_ShellLink,None,pythoncom.CLSCTX_INPROC_SERVER,shell.IID_IShellLink)
                 file=link.QueryInterface(pythoncom.IID_IPersistFile)
@@ -18,7 +20,7 @@ def apply(root, folders, uninstall):
                     path.unlink()
                 else:
                     prop=link.QueryInterface(propsys.IID_IPropertyStore)
-                    prop.SetValue(pscon.PKEY_AppUserModel_ID,propsys.PROPVARIANTType('OneThread.Desktop'))
+                    prop.SetValue(pscon.PKEY_AppUserModel_ID,propsys.PROPVARIANTType('OneThread.Desktop.Beta' if beta else 'OneThread.Desktop'))
                     file.Save(str(path),1)
             except (OSError,pythoncom.com_error):continue
 

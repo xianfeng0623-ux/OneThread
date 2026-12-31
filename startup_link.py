@@ -16,7 +16,7 @@ def shortcut(space, enable=None, *, folder=None):
         directory=shell.SHGetFolderPath(0,shellcon.CSIDL_STARTUP,None,0)
         if not directory:raise OSError('startup folder unavailable')
         folder=Path(directory)
-    dest=folder/('一线千寻-'+space+'.lnk')
+    dest=folder/(('一线千寻 Beta-' if install_layout.CHANNEL=='beta' else '一线千寻-')+space+'.lnk')
     script=install_layout.ENTRY
     start,*options=install_layout.desktop_command(space)
     exe=Path(start)

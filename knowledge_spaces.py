@@ -18,9 +18,11 @@ import install_layout as layout
 ROOT = Path(__file__).resolve().parent
 BASE = layout.DATA
 REGISTRY = BASE/'spaces.sqlite'
-MAIN = {'id':'personal','name':'个人空间','port':18741}
+DEV_SLOT = int(os.getenv('ONETHREAD_DEV_SLOT','0')) if not layout.RELEASE else 0
+if not 0<=DEV_SLOT<=79:raise ValueError('Invalid dev slot')
+MAIN = {'id':'personal','name':'个人空间','port':18741+DEV_SLOT}
 PREVIEW = {'id':'preview','name':'体验空间','port':29300}
-HOME = {'id':'home','name':'个人空间','port':39300}
+HOME = {'id':'home','name':'个人空间','port':49100 if layout.CHANNEL=='beta' else 39300}
 PRIMARY = HOME if layout.RELEASE else MAIN
 preview = False
 active = PRIMARY.copy()
@@ -40,7 +42,9 @@ def catalog():
 
 
 def ports():
+    if layout.CHANNEL=='beta':return range(49101,51000)
     if preview:return range(29301,39300)
+    if DEV_SLOT:return range(51000+DEV_SLOT*100,51100+DEV_SLOT*100)
     return range(39301,49000) if layout.RELEASE else range(19300,29300)
 
 
@@ -81,6 +85,9 @@ def select(key):
     """Called once before starting the desktop server, never by an HTTP request."""
     global active,runtime
     active=lookup(key)
+    for k in list(os.environ):
+        if k.upper().startswith(('REDDIT_', 'YOUTUBE_', 'TELEGRAM_', 'BILI_', 'GITHUB_', 'OPENAI_', 'QQ_', 'CN_DATA','VINE_QQ_', 'ZHIHU_', 'BOCHA_', 'GH_', 'AWS_', 'ANTHROPIC_', 'OT_SIGN_')):
+            os.environ.pop(k,None)
     if active==MAIN:
         runtime=BASE
         return

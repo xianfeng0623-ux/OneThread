@@ -34,7 +34,7 @@ def update(h):
     cmd=subprocess.list2cmdline(install_layout.desktop_command(spaces.entry_key(spaces.active['id'])))
     # The legacy Shiwen ID resolves to Windows' cached green taskbar shortcut.
     # Keep the source build separate from the installed user's profile.
-    family='OneThread.Desktop' if install_layout.RELEASE else 'OneThread.Desktop.Local'
+    family='OneThread.Desktop.Beta' if install_layout.CHANNEL=='beta' else 'OneThread.Desktop' if install_layout.RELEASE else 'OneThread.Desktop.Local'
     appid=family+('' if spaces.active==spaces.PRIMARY else '.'+spaces.active['id'])
     for key,val in [(pc.PKEY_AppUserModel_RelaunchCommand,cmd),
                     (pc.PKEY_AppUserModel_RelaunchDisplayNameResource,'一线千寻'),

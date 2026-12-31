@@ -7,7 +7,7 @@ import install_layout
 
 ROOT = Path(__file__).resolve().parent
 FILE = install_layout.DATA/'agent-models.json'
-LEGACY = install_layout.DATA/'legacy-disabled.dpapi' if install_layout.RELEASE else ROOT.parent/'shiwen-cruise'/'data'/'flash.dpapi'
+LEGACY = install_layout.DATA/'legacy-disabled.dpapi'
 LOCAL = 'http://127.0.0.1:8327/v1'
 ORIGINAL = 'buddy:deepseek-v4-flash'
 LOCK = threading.RLock()

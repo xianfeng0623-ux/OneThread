@@ -1,0 +1,6 @@
+{
+  "100ask": {"label":"百问网","engine":"discourse","url":"https://forums.100ask.net"},
+  "opensuse-cn": {"label":"openSUSE 中文论坛","engine":"discourse","url":"https://forum.suse.org.cn"},
+  "flarum-cn": {"label":"Flarum 中文社区","engine":"flarum","url":"https://discuss.flarum.org.cn"},
+  "52pojie": {"label":"吾爱破解","engine":"rss","url":"https://www.52pojie.cn/forum.php?mod=rss"}
+}

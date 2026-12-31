@@ -1,7 +1,7 @@
 """Check the candidate in place. No archive, external calls or changes to user state."""
 import json,os,subprocess,sys,tempfile
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(os.environ.get('OT_STAGE',Path(__file__).resolve().parents[1]))
 PARTS=ROOT/'components'
 PYTHON=PARTS/'python/python.exe'
 
@@ -12,13 +12,15 @@ def inspect():
               'components/shiwen-cruise/models/whisper-small/model.bin','models/bge-small-zh-v1.5/model_quantized.onnx']
     for item in required:
         if not (ROOT/item).is_file():raise RuntimeError('Missing '+item)
-    files=[p for p in ROOT.iterdir() if p.is_file() and p.suffix in {'.py','.js','.mjs','.css','.html','.ico','.svg','.ps1'}
+    files=[p for p in ROOT.iterdir() if p.is_file() and (p.suffix in {'.py','.js','.mjs','.css','.html','.ico','.svg','.ps1','.txt','.json','.md'} or p.name in ('VERSION','LICENSE'))
            and not p.name.startswith('test_') and p.name!='compare_memory.py']
-    for folder in ('models','vendor','components'):
+    for folder in ('models','vendor','components','app'):
         for p in (ROOT/folder).rglob('*'):
             if '__pycache__' in p.parts or p.suffix in ('.pyc','.pyo') or p.name=='direct_url.json':continue
             if p.is_symlink() or not p.resolve().is_relative_to(ROOT):raise RuntimeError(f'Unexpected external link {p}')
             if not p.is_file():continue
+            from privacy import check_path
+            check_path(str(p.relative_to(ROOT)),p)
             if (p.suffix.lower() in ('.sqlite','.db','.sqlite3','.dpapi','.lnk','.key') or
                 p.name.lower() in {'.env','agent-models.json','cookies','cookies.txt','login data','bili.local.json','pyvenv.cfg'}
                 or 'connectors/private' in p.as_posix()):
@@ -39,7 +41,9 @@ import knowledge_spaces as spaces
 spaces.select_desktop('home')
 assert spaces.active['id']=='home' and not spaces.allowed('collector')
 import desktop,agent_models,build,live_sources,web_search,semantic_index,win32api
-assert not build.snapshot()
+assert not build.snapshot() and 'qx-mix' in build.html()
+import shiwen_agent, qrcode
+qrcode.make('offline').get_image()
 assert Path(web_search.node()).parent==layout.COMPONENTS/'node'
 assert Path(live_sources.vine.__file__).parent==layout.VINE
 os.environ['CN_DATA']=str(layout.DATA/'collector')

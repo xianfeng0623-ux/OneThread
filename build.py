@@ -3,7 +3,8 @@ import json, sqlite3, re, pathlib, shutil, sys, webbrowser
 import install_layout
 ROOT=pathlib.Path(__file__).resolve().parent
 OUT=ROOT.parent.parent/'outputs'/'一线千寻-完整前端'
-DB=install_layout.DATA/'local-collection.sqlite3' if install_layout.RELEASE else ROOT.parent/'shiwen-cruise'/'data'/'cruise.sqlite3'
+DB=install_layout.DATA/'local-collection.sqlite3'
+UI=ROOT/'app/frontend'
 def text(v): return v if isinstance(v,str) else ''
 def read_items(raw,bv,engine):
     data=json.loads(raw or '{}')
@@ -52,10 +53,10 @@ def html():
     import base64
     icon=base64.b64encode((ROOT/'shiwen.ico').read_bytes()).decode()
     page=page.replace('</head>','<link rel="icon" type="image/x-icon" href="data:image/x-icon;base64,'+icon+'"></head>')
-    page=page.replace('<!--STYLE-->','<style>'+'\n'.join((ROOT/f).read_text(encoding='utf8') for f in ('style.css','edition.css','agents.css','crew.css','control.css','interaction.css','continuity.css','thread.css'))+'</style>')
+    page=page.replace('<!--STYLE-->','<style>'+'\n'.join((UI/f).read_text(encoding='utf8') for f in ('style.css','edition.css','agents.css','crew.css','control.css','interaction.css','continuity.css','thread.css'))+'</style>')
     from workspace_reads import READS, PROPOSALS
     catalog=json.dumps(dict(reads=READS,actions=PROPOSALS),ensure_ascii=False)
-    js='const harnessCatalog='+catalog+';\n'+'\n'.join((ROOT/f).read_text(encoding='utf8') for f in ['icons.js','core.js','covers.js','world.js','maps.js','pages.js','reader.js','workspace.js','review.js','layout.js','mind.js','chat_media.js','assistant.js','online.js','atlas_changes.js','life_ui.js','recall.js','solutions.js','agents.js','crew.js','control.js','explorer.js','chat_actions.js','map_editor.js','goal_editor.js','conversations.js','map_tools.js','lead_report.js','outline.js','reading_tools.js','study_links.js','preservation.js','sources_ui.js','notebook.js','access_ui.js','web_search.js','decisions.js','edition_ui.js','route_review.js','thread.js','today_updates.js','longform.js','instrument.js','memory_ui.js','chronicle.js','spaces_ui.js','chat_objects.js','walk.js','actions.js'])
+    js='const harnessCatalog='+catalog+';\n'+'\n'.join((UI/f).read_text(encoding='utf8') for f in ['icons.js','core.js','covers.js','world.js','maps.js','pages.js','reader.js','workspace.js','review.js','layout.js','mind.js','chat_media.js','assistant.js','online.js','atlas_changes.js','life_ui.js','recall.js','solutions.js','agents.js','crew.js','control.js','explorer.js','chat_actions.js','map_editor.js','goal_editor.js','conversations.js','map_tools.js','lead_report.js','outline.js','reading_tools.js','study_links.js','preservation.js','sources_ui.js','notebook.js','access_ui.js','web_search.js','decisions.js','edition_ui.js','route_review.js','thread.js','today_updates.js','longform.js','instrument.js','memory_ui.js','chronicle.js','spaces_ui.js','chat_objects.js','walk.js','updates.js','actions.js'])
     assert '</script' not in js.lower()
     page=page.replace('<!--SCRIPT-->','<script>\n(()=>{\n"use strict";\nconst records='+raw+';\n'+js+'\n})();\n</script>')
     return page

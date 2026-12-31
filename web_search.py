@@ -22,8 +22,7 @@ cursor=0
 GITHUB=re.compile(r'https://github\.com/[a-zA-Z0-9-]{1,100}/[\w.-]{1,100}/(?:(?:issues|pull)/[1-9]\d{0,14}|releases/(?:latest|tag/[\w.+/-]{1,100}))/?\Z',re.ASCII)
 
 def node():
-    if install_layout.RELEASE:return install_layout.node()
-    return shutil.which('node.exe') or next((str(p) for p in [Path(r'D:\DSH\installs\nodejs\node.exe'),Path(r'C:\Program Files\nodejs\node.exe')] if p.is_file()),None)
+    return install_layout.node()
 
 def load():
     if not FILE.exists():return {**DEFAULT,'keys':{},'order':[]}

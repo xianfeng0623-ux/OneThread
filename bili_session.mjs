@@ -1,7 +1,7 @@
 // Trusted child process. The web view never receives the SDK's QR key or session.
 const { BiliKit, FileStore, QrLogin } = await import(process.env.QIANXUN_DESKTOP === '1'
   ? './components/cn-research/connectors/node_modules/@bili-agent-kit/core/dist/index.mjs'
-  : '../cn-research/connectors/node_modules/@bili-agent-kit/core/dist/index.mjs');
+  : './connectors/cn-research/connectors/node_modules/@bili-agent-kit/core/dist/index.mjs');
 import { readFileSync } from 'node:fs';
 
 async function execute({action, params, auth, state, media}) {

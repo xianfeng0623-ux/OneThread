@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "@bili-agent-kit/cli": "0.3.0",
+    "@dawnswwwww/zhihu-cli": "0.3.0",
+    "zhihu-cli": "1.0.3"
+  }
+}

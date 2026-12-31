@@ -161,7 +161,7 @@ globalThis.fetch=async (url,opts)=>{
         root=profiles.BASE
         kit=profiles.HOME/'connectors/node_modules/@bili-agent-kit/core/dist/index.mjs'
         entry=(root/'bili_session.mjs').read_text(encoding='utf8')
-        entry=entry.replace('../cn-research/connectors/node_modules/@bili-agent-kit/core/dist/index.mjs',kit.as_uri())
+        entry=entry.replace('./connectors/cn-research/connectors/node_modules/@bili-agent-kit/core/dist/index.mjs',kit.as_uri())
         worker=(root/'bili_worker.py').read_text(encoding='utf8')
         worker=worker.replace('import bili_profiles as profiles',f"""sys.path.insert(0,{str(root)!r})
 import bili_profiles as profiles
