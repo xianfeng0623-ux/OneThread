@@ -33,7 +33,7 @@ def inventory():
 
 def describe():
     p=preferences()
-    current=inventory() if is_available else {}
+    current=inventory() if env.RELEASE and (ROOT/'installed.json').is_file() else {}
     packages=current.get('packages',{})
     return dict(**STATE,available=is_available,channel=env.CHANNEL,version=(ROOT/'VERSION').read_text().strip(),
                 options=p,components={k:v['size'] for k,v in packages.items() if k in pkg.OPTIONAL},
@@ -55,7 +55,7 @@ def plan(enabled):
 
 def discard_staging(folder):
     if not folder.exists():return
-    if folder not in (NEXT,OLD) or folder.is_symlink() or folder.resolve().parent!=ROOT.resolve().parent:
+    if folder not in (NEXT,OLD) or folder.is_symlink() or folder.is_junction() or folder.resolve()!=ROOT.resolve().parent/folder.name:
         raise ValueError('更新目录异常')
     if not (folder/'.onethread-install').is_file():raise ValueError('更新目录已被占用')
     shutil.rmtree(folder)
@@ -65,14 +65,14 @@ def download(choice):
         origin=pkg.origin(preferences()['mirror'] or pkg.ORIGIN)
         for k in choice['changed']:
             item=feed['packages'][k]
-            url=origin+'/download/v'+feed['version']+('/' if env.CHANNEL=='stable' else '-beta/')+item['name']
+            url=origin+'/download/'+('v'+feed['version'] if env.CHANNEL=='stable' else 'beta')+'/'+item['name']
             pkg.fetch(url,item,CACHE,lambda n,s:STATE.update(progress=round(n*100/s),component=k))
         STATE.update(component='',progress=100)
         discard_staging(NEXT)
         try:
             pkg.assemble(ROOT,NEXT,inventory(),feed,choice,CACHE)
         except Exception:
-            if NEXT.is_dir() and not NEXT.is_symlink():shutil.rmtree(NEXT)
+            discard_staging(NEXT)
             raise
         STATE.update(stage='ready')
     except Exception:
@@ -84,7 +84,7 @@ def start(choice):
 
 def apply(rollback,stop):
     if rollback:
-        if not (OLD/'installed.json').is_file():raise ValueError('没有可回退版本')
+        if OLD.is_junction() or OLD.is_symlink() or not (OLD/'.onethread-install').is_file() or not (OLD/'installed.json').is_file():raise ValueError('没有可回退版本')
         discard_staging(NEXT)
         OLD.rename(NEXT)
     elif STATE['stage']!='ready':raise ValueError('请先完成下载')

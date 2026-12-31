@@ -15,7 +15,7 @@ VIAddVersionKey "LegalCopyright" "@NAME@"
 !define MUI_ICON "@ICON@"
 !define MUI_UNICON "@ICON@"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "将为当前用户安装@NAME@。请预留约 2 GB 空间。$\r$\n$\r$\n升级前请先从系统托盘退出后台。首次打开可选择新手模式，接入自己的模型体验真实调查。也可以选择高级模式跳过引导，稍后在设置中配置。"
+!define MUI_WELCOMEPAGE_TEXT "将为当前用户安装@NAME@。请预留至少 4 GB 空间。$\r$\n$\r$\n升级前请先从系统托盘退出后台。首次打开可选择新手模式，接入自己的模型体验真实调查。也可以选择高级模式跳过引导，稍后在设置中配置。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\一线千寻.exe"

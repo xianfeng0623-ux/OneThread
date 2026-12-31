@@ -1,11 +1,11 @@
 # 一线千寻 · OneThread
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-blue.svg)](#运行环境--requirements)
+[![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-blue.svg)](#从源码运行--development)
 
-**一线千寻（OneThread）** 是一个本地运行的「知识世界」研究工具：把研究任务组织成可探索的知识地图与调查路径，支持接入你自己的模型服务（OpenAI 兼容接口），所有数据保存在本机，不上传云端。
+**一线千寻（OneThread）** 是一个本地运行的「知识世界」研究工具：把研究任务组织成可探索的知识地图与调查路径，支持接入你自己的模型服务（OpenAI 兼容接口），资料保存在本机，联网检索和外部模型调用会向所选服务发送必要内容。
 
-**OneThread** is a local-first "knowledge world" research tool. It turns research tasks into explorable knowledge maps and investigation paths, lets you connect your own model service (OpenAI-compatible API), and keeps all data on your own machine.
+**OneThread** is a local-first "knowledge world" research tool. It turns research tasks into explorable knowledge maps and investigation paths, lets you connect your own model service (OpenAI-compatible API), and stores research locally and sends requests to the services you enable.
 
 ---
 
@@ -31,88 +31,34 @@
 
 ## 下载 / Download
 
-最新安装包见 [Releases](https://github.com/xianfeng0623-ux/OneThread/releases)（Windows x64，约 777 MB）。
+[Windows 自动检查](https://github.com/xianfeng0623-ux/OneThread/actions/workflows/ci.yml) · [正式发行记录](https://github.com/xianfeng0623-ux/OneThread/releases) · [更新记录](CHANGELOG.md)
 
-Grab the latest installer from [Releases](https://github.com/xianfeng0623-ux/OneThread/releases) (Windows x64, ~777 MB).
+**请确认发行页的 Assets 中确实有安装程序。** 早期版本可能只列出 SHA256.txt 和 GitHub 自动生成的源码压缩包。校验文件和源码压缩包都不能直接安装。候选版通过验证及维护者确认后才会发布。
 
-> 安装程序未做数字签名，可用同目录的 `SHA256.txt` 校验下载完整性。
-> The installer is not code-signed; verify the download with the `SHA256.txt` in the same release.
+- 标准版文件名以 standard-x64.exe 结尾，包含本地语义检索与平台连接组件。
+- 完整版以 full-x64.exe 结尾，另含本地语音转写和 Mem0 环境。
+- 启用了发行签名的版本还提供 online-x64.exe。它会验证清单并保存标准安装包，完成后需自行打开。
+- Windows 10/11 x64，需要 Edge。安装前预留至少 4 GB，升级和保留回退版本需要额外空间。先备份重要资料，再从托盘退出。
 
----
+Check the release assets for an actual Windows installer. Some early releases only contain a checksum. Source archives require the developer setup below.
 
-## 运行环境 / Requirements
+![使用合成数据展示的知识星盘](docs/atlas-demo.png)
 
-| 组件 | 版本 / 说明 |
-|---|---|
-| 系统 | Windows 10 / 11 x64（带 Microsoft Edge） |
-| 磁盘 | 至少 2 GB 可用空间 |
-| Python | 3.12（安装包内置 `components/python`） |
-| Node.js | 24.x（安装包内置 `components/node`） |
-| 模型 | 可选，OpenAI 兼容接口 |
+## 从源码运行 / Development
 
-> 仓库**不包含** `components/` 与 `runtime/`（运行环境与本地数据），请从 Release 安装，或按下文自行准备依赖。
-> The repository **excludes** `components/` and `runtime/` (runtime environments and local data). Use the Release installer, or prepare dependencies yourself as described below.
+准备 Git、Windows x64、PowerShell 7、Python 3.12 x64、Node.js 24 和 Microsoft Edge。下载依赖需要联网，基础测试使用合成数据，无需模型密钥。
 
-### 从源码运行 / Run from source
-
-1. 准备 Python 3.12 与 Node.js 24，并安装依赖：
-   ```powershell
-   python -m pip install -r requirements-mem0.txt
-   ```
-   `vendor/` 内已附带 `dsh-search`、`harness`、`pocketflow`、`readers` 等第三方运行库，无需额外安装。
-
-2. 开发模式直接启动桌面端（默认监听 `127.0.0.1:18741`）：
-   ```powershell
-   python desktop.py
-   ```
-
-3. 运行测试：
-   ```powershell
-   python -B -m unittest discover -p "test_*.py"
-   ```
-
-1. Prepare Python 3.12 and Node.js 24, then install dependencies:
-   ```powershell
-   python -m pip install -r requirements-mem0.txt
-   ```
-   Third-party runtime libraries (`dsh-search`, `harness`, `pocketflow`, `readers`) are bundled under `vendor/`.
-
-2. Start the desktop app in development mode (listens on `127.0.0.1:18741`):
-   ```powershell
-   python desktop.py
-   ```
-
-3. Run tests:
-   ```powershell
-   python -B -m unittest discover -p "test_*.py"
-   ```
-
----
-
-## 目录结构 / Project layout
-
-```
-.
-├── desktop.py            # 桌面端入口 / desktop entry
-├── qianxun.py            # 发布版入口 / release entry
-├── build.py              # 前端页面构建 / UI bundling
-├── install_layout.py     # 安装路径布局 / install layout
-├── *.py                  # 后端模块 / backend modules
-├── *.js *.css *.html     # 前端界面 / frontend
-├── models/               # 本地向量模型（bge-small-zh） / local embedding model
-├── vendor/               # 第三方运行库 / bundled third-party libraries
-├── tools/                # 打包与校验脚本 / build & release tooling
-├── test_*.py             # 单元测试 / unit tests
-├── README.md
-├── LICENSE
-└── .gitignore
+```powershell
+git clone https://github.com/xianfeng0623-ux/OneThread.git
+Set-Location OneThread
+./scripts/setup.ps1
+./scripts/dev.ps1 -Preview
 ```
 
-`components/`（node/python/edge 等运行环境）与 `runtime/`（缓存、数据库、DPAPI 凭据）**不入库**，由安装包或本机环境提供。
+使用 `./scripts/dev.ps1` 打开开发空间。加 `-Slot 2` 可指定独立端口组。要用本地语音转写或生成完整安装包，先运行 `./scripts/setup.ps1 -Full`。依赖由当前工作区管理，切勿把正式用户目录复制到代码仓库。
 
-`components/` (bundled node/python/edge runtimes) and `runtime/` (caches, databases, DPAPI credentials) are **not tracked**; they come from the installer or your local setup.
-
----
+- [开发与多 Agent 协作](CONTRIBUTING.md) · [工程结构和决策](docs/architecture.md) · [隐私与安全反馈](SECURITY.md)
+- [构建、验收、签名与回退](docs/release.md) · [第三方组件](THIRD_PARTY_NOTICES.md)
 
 ## 使用说明 / Usage
 

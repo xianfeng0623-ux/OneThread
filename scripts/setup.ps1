@@ -5,8 +5,8 @@ function Invoke-Checked([string]$File, [string[]]$Flags) {
     & $File @Flags
     if ($LASTEXITCODE) { throw "Failed to run $File ($LASTEXITCODE)" }
 }
-Invoke-Checked $Python @('-I','-c','import sys; assert sys.version_info[:2]==(3,12) and sys.platform=="win32" and sys.maxsize>2**32, "Windows x64 Python 3.12 required"')
-Invoke-Checked 'node.exe' @('-e','if(process.versions.node.split(".")[0]!=24 || process.arch!="x64") process.exit(1)')
+Invoke-Checked $Python @('-I','-c','import sys; assert sys.version_info[:2]==(3,12) and sys.platform==''win32'' and sys.maxsize>2**32, ''Windows x64 Python 3.12 required''')
+Invoke-Checked 'node.exe' @('-e','if(process.versions.node.split(''.'')[0]!=24 || process.arch!=''x64'') process.exit(1)')
 New-Item -ItemType Directory -Force -Path runtime,.work | Out-Null
 $env:PIP_CONFIG_FILE='NUL'
 $env:PYTHONNOUSERSITE='1'

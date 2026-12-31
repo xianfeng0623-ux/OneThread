@@ -43,12 +43,12 @@ def verify(envelope,public,channel):
     if set(m['packages'])!=set(REQUIRED+OPTIONAL):raise ValueError('组件清单不完整')
     for item in [m['installer'],*m['packages'].values()]:
         if not (re.fullmatch('[a-f0-9]{64}',item['sha256']) and 0<item['size']<MAX_FILE and
-                re.fullmatch('[A-Za-z0-9._-]+',item['name'])):raise ValueError('文件清单无效')
+                re.fullmatch('[A-Za-z0-9][A-Za-z0-9._-]+',item['name'])):raise ValueError('文件清单无效')
     return m
 
 def checked_path(base,name):
     path=PureWindowsPath(name)
-    if not name or path.is_absolute() or path.drive or path.root or '..' in path.parts or ':' in name or '\\' in name or any(
+    if not name or path.as_posix()!=name or name=='.' or path.is_absolute() or path.drive or path.root or '..' in path.parts or ':' in name or '\\' in name or any(
         p.endswith((' ','.')) or PureWindowsPath(p).is_reserved() for p in path.parts):
         raise ValueError('非法组件路径')
     out=base/name
@@ -113,6 +113,7 @@ def plan(local,feed,enabled):
 
 def assemble(root,stage,local,feed,choice,cache):
     stage.mkdir()
+    if (root/'.onethread-install').is_file():shutil.copyfile(root/'.onethread-install',stage/'.onethread-install')
     installed={k:feed[k] for k in ('version','channel','app','schema')}
     installed['packages']={}
     for k in choice['wanted']:
@@ -130,6 +131,6 @@ def assemble(root,stage,local,feed,choice,cache):
         if hashlib.sha256(canonical(files)).hexdigest()!=item['tree']:raise ValueError('组件文件清单不一致')
         installed['packages'][k]=dict(item,files=files)
     (stage/'installed.json').write_bytes(canonical(installed))
-    for name in ('.onethread-install','Uninstall.exe'):
+    for name in ('Uninstall.exe',):
         if (root/name).is_file():shutil.copyfile(root/name,stage/name)
     return installed

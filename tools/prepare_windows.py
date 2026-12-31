@@ -10,7 +10,7 @@ from packaging.utils import canonicalize_name as norm
 ROOT=Path(__file__).resolve().parents[1]
 DEST=Path(os.environ.get('OT_STAGE',ROOT))/'components'
 from fetch_models import LOCK,verify
-from privacy import check_path
+from privacy import check_path, git
 
 def copy(src,rel):
     out=DEST/rel
@@ -58,6 +58,7 @@ def prepare():
     node=shutil.which('node.exe')
     if not node:raise RuntimeError('Node required')
     copy(Path(node),Path('node/node.exe'))
+    indexed=set(git('ls-files','-z','connectors').decode().split('\0'))
     base=ROOT/'connectors'
     for p in base.rglob('*'):
         rel=p.relative_to(base)
@@ -66,6 +67,7 @@ def prepare():
             if 'whisper-small' in rel.parts:
                 if p.name not in LOCK:continue
                 verify(p)
+            elif p.relative_to(ROOT).as_posix() not in indexed:continue
             elif p.suffix!='.py' and p.name not in ('package.json','package-lock.json','reader.json','forums.json'):continue
         if not p.resolve().is_relative_to(base):raise ValueError('connector path')
         check_path(str(rel),p)

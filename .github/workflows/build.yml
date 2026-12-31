@@ -1,0 +1,91 @@
+name: Windows candidate
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        type: choice
+        options: [stable, beta]
+        default: beta
+        required: true
+      draft:
+        description: 'Sign the manifest and prepare a private draft only'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: candidate-${{ inputs.channel }}
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.8'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - run: python -B tools/privacy.py
+      - run: ./scripts/setup.ps1 -Full
+      - run: ./scripts/test.ps1
+      - name: Build in a new directory
+        env:
+          OT_UPDATE_PUBLIC: ${{ vars.OT_UPDATE_PUBLIC }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (!(Test-Path $nsis)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE) { throw 'NSIS setup failed' }
+          }
+          ./.venvs/python/Scripts/python.exe -B -X utf8 tools/delivery.py "$env:RUNNER_TEMP\build" "$env:RUNNER_TEMP\candidate" $nsis --channel $env:CHANNEL
+      - name: Clean install and upgrade
+        run: ./.venvs/python/Scripts/python.exe -B -X utf8 tools/smoke_install.py "$env:RUNNER_TEMP\candidate"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: candidate-${{ inputs.channel }}
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+  draft:
+    if: inputs.draft && github.ref == 'refs/heads/main'
+    needs: candidate
+    environment: release-approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: candidate-${{ inputs.channel }}
+          path: ${{ runner.temp }}/candidate
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.8'
+      - run: 'python -m pip install --only-binary=:all: cryptography==50.0.2'
+      - name: Verify and sign
+        env:
+          OT_SIGN_PRIVATE: ${{ secrets.OT_SIGN_PRIVATE }}
+          OT_UPDATE_PUBLIC: ${{ vars.OT_UPDATE_PUBLIC }}
+          CHANNEL: ${{ inputs.channel }}
+        run: python -B tools/sign_release.py "$RUNNER_TEMP/candidate" "$CHANNEL"
+      - name: Create draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          tag="v$(cat VERSION)"
+          opts=()
+          if [[ "$CHANNEL" == beta ]]; then tag=beta; opts+=(--prerelease); fi
+          gh release create "$tag" --draft "${opts[@]}" --target "$GITHUB_SHA" --notes-file CHANGELOG.md --title "OneThread $(cat VERSION) ($CHANNEL)" "$RUNNER_TEMP"/candidate/*
