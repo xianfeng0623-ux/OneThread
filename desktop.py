@@ -226,6 +226,9 @@ def start():
         except (ImportError,OSError):
             tray_icon=None
         try:
+            if spaces.active['id']=='home' and spaces.layout.RELEASE:
+                from app.updater import service as updates
+                updates.schedule(quit_event)
             host.timeout=.5
             if '--serve' not in sys.argv:launch()
             while not quit_event.is_set():

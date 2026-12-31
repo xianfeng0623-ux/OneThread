@@ -1,4 +1,4 @@
-"""Local user-initiated updates. Accept only a signed feed for this installed channel."""
+"""Signed updates for the installed personal space. Installation always requires confirmation."""
 import json, os, shutil, subprocess, threading, time
 from pathlib import Path
 from cryptography.exceptions import InvalidSignature
@@ -16,17 +16,22 @@ MODES=('ask','manual','download')
 STATE={'stage':'idle'}
 feed=None
 is_available=env.RELEASE and (ROOT/'.onethread-install').is_file() and (ROOT/'release.pub').is_file()
+DAY=86400
+BUSY=('checking','downloading','assembling','restarting')
 
 def preferences():
     p=dict(mode='ask',skip='',mirror='')
     if PREF.exists():p.update(json.loads(PREF.read_text('utf8')))
     return p
 
+def atomic_write(path,content):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_suffix('.tmp')
+    tmp.write_bytes(content)
+    tmp.replace(path)
+
 def save(p):
-    BASE.mkdir(parents=True,exist_ok=True)
-    tmp=PREF.with_suffix('.tmp')
-    tmp.write_bytes(pkg.canonical(p))
-    tmp.replace(PREF)
+    atomic_write(PREF,pkg.canonical(p))
 
 def inventory():
     return json.loads((ROOT/'installed.json').read_bytes())
@@ -39,19 +44,78 @@ def describe():
                 options=p,components={k:v['size'] for k,v in packages.items() if k in pkg.OPTIONAL},
                 rollback=is_available and (OLD/'installed.json').is_file())
 
-def latest():
-    global feed
-    origin=pkg.origin(preferences()['mirror'] or pkg.ORIGIN)
-    path='/latest/download/' if env.CHANNEL=='stable' else '/download/beta/'
-    with pkg.remote(origin+path+'updates.json') as resp:raw=resp.read(512*1024)
+def verified(raw):
     data=pkg.verify(raw,(ROOT/'release.pub').read_text('ascii').strip(),env.CHANNEL)
     if pkg.version(data['version'])<pkg.version(inventory()['version']):raise ValueError('远端版本较旧')
-    feed=data
     return data
+
+def latest(origin):
+    path='/latest/download/' if env.CHANNEL=='stable' else '/download/beta/'
+    with pkg.remote(origin+path+'updates.json') as resp:raw=resp.read(512*1024+1)
+    if len(raw)>512*1024:raise ValueError('发行清单过大')
+    return verified(raw),raw
 
 def plan(enabled):
     if not feed:raise ValueError('请先检查更新')
     return pkg.plan(inventory(),feed,enabled)
+
+def offer(data,p,auto):
+    global feed
+    current=inventory()
+    enabled=set(current['packages'])&set(pkg.OPTIONAL)
+    choice=pkg.plan(current,data,enabled)
+    feed=data
+    STATE.clear()
+    if auto and (p['skip']==data['version'] or current['version']==data['version']):
+        STATE.update(stage='idle')
+        return
+    STATE.update(stage='checked',next=data['version'],choice=choice,
+                 sizes={k:data['packages'][k]['size'] for k in pkg.OPTIONAL},
+                 notes=str(data.get('notes',''))[:750])
+    if auto and p['mode']=='download' and choice['changed']:start(choice)
+
+def check(auto):
+    # Don't hold the settings lock during a slow network request.
+    with LOCK:
+        p=preferences()
+        if STATE['stage'] in BUSY+('ready',):return
+        if auto:
+            if p['mode']=='manual':return
+            age=time.time()-p.get('checked',0)
+            if 0<=age<DAY:
+                if STATE['stage']!='idle':return
+                try:
+                    data=verified((BASE/'last-signed.json').read_bytes())
+                except (OSError,ValueError,KeyError,InvalidSignature):
+                    pass
+                else:
+                    if data['version']!=inventory()['version'] and p['skip']!=data['version']:
+                        offer(data,p,True)
+                    return
+        STATE.update(stage='checking',error='')
+    try:
+        data,raw=latest(pkg.origin(p['mirror'] or pkg.ORIGIN))
+        with LOCK:
+            atomic_write(BASE/'last-signed.json',raw)
+            save(dict(p,checked=int(time.time())))
+            offer(data,p,auto)
+    except Exception as exc:
+        with LOCK:
+            message='签名无效，已拒绝更新' if isinstance(exc,InvalidSignature) else '无法验证发行清单，请检查网络或发行源，稍后重试。'
+            STATE.clear()
+            STATE.update(stage='error',error=message)
+
+def schedule(stop):
+    if not is_available:return
+    def loop():
+        delay=8
+        while not stop.wait(delay):
+            try:
+                check(True)
+                delay=3600 if STATE['stage']=='error' else 900
+            except Exception:
+                delay=3600
+    threading.Thread(target=loop,name='OneThread-updates',daemon=True).start()
 
 def discard_staging(folder):
     if not folder.exists():return
@@ -63,14 +127,20 @@ def discard_staging(folder):
 def download(choice):
     try:
         origin=pkg.origin(preferences()['mirror'] or pkg.ORIGIN)
+        done=0
+        def progress(n,size):
+            STATE.update(progress=round((done+n)*100/max(choice['size'],1)),component=k)
         for k in choice['changed']:
             item=feed['packages'][k]
             url=origin+'/download/'+('v'+feed['version'] if env.CHANNEL=='stable' else 'beta')+'/'+item['name']
-            pkg.fetch(url,item,CACHE,lambda n,s:STATE.update(progress=round(n*100/s),component=k))
-        STATE.update(component='',progress=100)
+            pkg.fetch(url,item,CACHE,progress)
+            done+=item['size']
+        STATE.update(stage='assembling',component='',progress=100)
         discard_staging(NEXT)
         try:
             pkg.assemble(ROOT,NEXT,inventory(),feed,choice,CACHE)
+            if (NEXT/'release.pub').read_bytes()!=(ROOT/'release.pub').read_bytes():
+                raise ValueError('发行公钥不一致')
         except Exception:
             discard_staging(NEXT)
             raise
@@ -87,6 +157,7 @@ def apply(rollback,stop):
         if OLD.is_junction() or OLD.is_symlink() or not (OLD/'.onethread-install').is_file() or not (OLD/'installed.json').is_file():raise ValueError('没有可回退版本')
         discard_staging(NEXT)
         OLD.rename(NEXT)
+        save(dict(preferences(),skip=inventory()['version']))
     elif STATE['stage']!='ready':raise ValueError('请先完成下载')
     if not (NEXT/'installed.json').is_file():raise ValueError('安装文件缺失')
     if not rollback:discard_staging(OLD)
@@ -100,36 +171,31 @@ def apply(rollback,stop):
 def command(body,stop):
     global feed
     import knowledge_spaces
-    with LOCK:
-        try:
-            op=body.get('op')
-            if op=='status':return describe()
-            if not is_available or knowledge_spaces.active['id']!='home':
-                raise ValueError('请在安装版的个人空间操作')
-            if STATE['stage'] in ('downloading','restarting'):return describe()
+    try:
+        op=body.get('op')
+        if op=='status':
+            with LOCK:return describe()
+        if not is_available or knowledge_spaces.active['id']!='home':
+            raise ValueError('请在安装版的个人空间操作')
+        if op=='check':
+            check(bool(body.get('auto')))
+            with LOCK:return describe()
+        with LOCK:
+            if STATE['stage'] in BUSY:return describe()
             p=preferences()
             if op=='save':
                 mode=body['mode']
                 if mode not in MODES:raise ValueError('无效模式')
                 mirror=pkg.origin(body['mirror']) if body.get('mirror') else ''
+                if mirror!=p['mirror']:
+                    if STATE['stage']=='ready':raise ValueError('已有待安装更新')
+                    feed=None
+                    STATE.clear();STATE.update(stage='idle')
+                    p.update(checked=0)
                 save(dict(p,mode=mode,mirror=mirror))
-            elif op=='skip' and feed:
+            elif op=='skip' and feed and STATE['stage']=='checked':
                 save(dict(p,skip=feed['version']))
                 STATE.clear();STATE.update(stage='idle')
-            elif op=='check':
-                if body.get('auto') and (p['mode']=='manual' or time.time()-p.get('checked',0)<86400):return describe()
-                if STATE['stage']=='ready':return describe()
-                feed=None
-                m=latest()
-                save(dict(p,checked=int(time.time())))
-                enabled=set(inventory()['packages'])&set(pkg.OPTIONAL)
-                choice=plan(enabled)
-                STATE.clear()
-                STATE.update(stage='checked',next=m['version'],choice=choice,
-                             sizes={k:m['packages'][k]['size'] for k in pkg.OPTIONAL},
-                             notes=str(m.get('notes',''))[:750])
-                if body.get('auto') and p['skip']==m['version']:STATE.update(stage='idle')
-                elif body.get('auto') and p['mode']=='download' and choice['changed']:start(choice)
             elif op in ('plan','prepare') and STATE['stage']=='checked':
                 choice=plan(body['components'])
                 STATE.update(choice=choice)
@@ -138,5 +204,5 @@ def command(body,stop):
                 apply(op=='rollback',stop)
             else:raise ValueError('请重新检查更新')
             return describe()
-        except InvalidSignature:return {'error':'签名无效，已拒绝更新'}
-        except Exception:return {'error':'操作未完成。请检查发行通道、签名、网络或安装状态。'}
+    except Exception:return {'error':'操作未完成。请检查发行通道、签名、网络或安装状态。'}
+
