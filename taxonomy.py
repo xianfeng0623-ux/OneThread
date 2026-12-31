@@ -1,5 +1,6 @@
 """Versioned, evidence-backed navigation. Source labels and evidence stay intact."""
 import threading, time, json, re, datetime as dt
+from uuid import uuid4
 from collections import defaultdict
 import model_bridge as model
 from verification import clean,fp,now,objects,pack,query,canonical
@@ -52,7 +53,9 @@ def catalog(engine,videos):
     return dict(items)
 
 def revision():
-    return str(time.time_ns())
+    # Timestamp resolution can be coarser than two consecutive commits.
+    # Preserve old revision strings as opaque IDs, timestamps remain in at.
+    return uuid4().hex
 
 import atlas_changes
 

@@ -50,6 +50,18 @@ class AtlasTests(unittest.TestCase):
         self.a.restore(old['id'],self.a.state()['id'])
         self.assertEqual(self.a.state()['items'],old['items'])
         self.assertLessEqual(len(self.a.state()['history']),2)
+    def test_same_tick_undo_rejects_stale_version(self):
+        with patch('taxonomy.time.time_ns',return_value=1900000000000000000):
+            self.a.step()
+            first=self.a.state()
+            self.a.restore('',first['id'])
+            second=self.a.state()
+            self.assertNotEqual(first['id'],second['id'])
+            with self.assertRaises(ValueError):self.a.restore(first['id'],first['id'])
+            self.a.restore(first['id'],second['id'])
+            third=self.a.state()
+            self.assertEqual(len({first['id'],second['id'],third['id']}),3)
+            self.assertEqual(first['items'],third['items'])
     def test_missing_quote_no_new_path(self):
         def bad(k,d,l):
             out=self.fake(k,d,l)
