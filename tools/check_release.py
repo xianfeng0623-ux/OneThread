@@ -1,7 +1,7 @@
 """Check the candidate in place. No archive, external calls or changes to user state."""
 import json,os,subprocess,sys,tempfile
 from pathlib import Path
-ROOT=Path(os.environ.get('OT_STAGE',Path(__file__).resolve().parents[1]))
+ROOT=Path(os.environ.get('OT_STAGE',Path(__file__).resolve().parents[1])).resolve()
 PARTS=ROOT/'components'
 PYTHON=PARTS/'python/python.exe'
 
@@ -40,15 +40,19 @@ assert layout.RELEASE and layout.DATA.is_relative_to(Path(os.environ['LOCALAPPDA
 import knowledge_spaces as spaces
 spaces.select_desktop('home')
 assert spaces.active['id']=='home' and not spaces.allowed('collector')
+# select_desktop clears inherited connector paths. Set the isolated location before imports.
+collector=(layout.DATA/'collector').resolve()
+assert collector.is_relative_to(Path(os.environ['LOCALAPPDATA']).resolve(strict=True))
+os.environ['CN_DATA']=str(collector)
 import desktop,agent_models,build,live_sources,web_search,semantic_index,win32api
 assert not build.snapshot() and 'qx-mix' in build.html()
 import shiwen_agent, qrcode
 qrcode.make('offline').get_image()
 assert Path(web_search.node()).parent==layout.COMPONENTS/'node'
 assert Path(live_sources.vine.__file__).parent==layout.VINE
-os.environ['CN_DATA']=str(layout.DATA/'collector')
 import media_text,speech,cn
-assert speech.MODEL.is_relative_to(layout.COMPONENTS) and cn.s.DATA==Path(os.environ['CN_DATA'])
+assert speech.MODEL.resolve(strict=True)==(layout.MEDIA/'models/whisper-small').resolve(strict=True), 'Unexpected speech model location'
+assert cn.s.DATA.resolve()==collector, 'Unexpected collector data location'
 assert semantic_index.encoder()
 import memory_bridge
 rank=memory_bridge.recall('机器视觉',['摄像机与机器视觉','山川与湖泊'])
@@ -67,6 +71,8 @@ print(sys.argv[1], 'isolated profile, collector, offline BGE + Mem0, model setti
 if __name__=='__main__':
     inspect()
     with tempfile.TemporaryDirectory() as tmp:
+        # Windows runner TEMP can use an 8.3 alias. Compare physical paths.
+        tmp=str(Path(tmp).resolve(strict=True))
         env=dict(os.environ,LOCALAPPDATA=tmp,CN_DATA=str(Path(tmp)/'collector'),QIANXUN_DESKTOP='1')
         for step in ['first','restart']:
             subprocess.run([str(PYTHON),'-I','-B','-X','utf8','-c',CHECK,step],cwd=ROOT,env=env,check=True,timeout=90)

@@ -5,6 +5,7 @@ import hashlib, json, os, subprocess, sys, tempfile
 def smoke(folder):
     version=(Path(__file__).resolve().parents[1]/'VERSION').read_text().strip()
     with tempfile.TemporaryDirectory(prefix='ot-test-') as tmp:
+        tmp=str(Path(tmp).resolve(strict=True))
         path=Path(tmp)/'installation'
         data=Path(tmp)/'OneThread'/'data'
         data.mkdir(parents=True)
