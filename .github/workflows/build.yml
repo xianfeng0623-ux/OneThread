@@ -64,7 +64,8 @@ jobs:
     if: inputs.draft && github.ref == 'refs/heads/main'
     needs: candidate
     environment: release-approval
-    runs-on: ubuntu-latest
+    # The pinned Python 3.12.8 distribution is available for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: write
