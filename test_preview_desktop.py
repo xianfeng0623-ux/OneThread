@@ -51,6 +51,15 @@ def report():
             assert spaces.runtime.is_relative_to(spaces.BASE)
             assert not build.snapshot()
             assert not desktop.research.engine.jobs
+            # Run the real planner against the loopback fixture. Stop before any platform access.
+            engine=desktop.research.engine
+            def offline_collect(j,b):
+                engine.signal(j,b,'等待核对原文')
+                for _ in range(1200):
+                    if not engine.still(j,b) or engine.exit.is_set():break
+                    time.sleep(.05)
+                raise InterruptedError
+            engine.collect=offline_collect
             assert not desktop.research.engine.prefs.get('ai')
             child=spaces.register('独立课题')
             assert spaces.lookup(child['id'])['port'] in spaces.ports()
@@ -76,6 +85,16 @@ qianxun.main() if release else desktop.start()
                 requests=[]
                 class Models(BaseHTTPRequestHandler):
                     def log_message(self,*args):pass
+                    def do_POST(self):
+                        body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                        requests.append((self.path,body.get('model')))
+                        routes=[dict(label=x,query=x,why='核对来源') for x in
+                                ['默认音频输出设备','HDMI 显示器扬声器','显卡音频驱动']]
+                        self.send_response(200)
+                        self.send_header('Content-Type','application/json')
+                        self.end_headers()
+                        self.wfile.write(json.dumps(dict(choices=[dict(message=dict(
+                            role='assistant',content=json.dumps(dict(routes=routes))),finish_reason='stop')])).encode())
                     def do_GET(self):
                         requests.append((self.path,self.headers.get('Authorization')))
                         self.send_response(200)
@@ -182,7 +201,10 @@ qianxun.main() if release else desktop.start()
                                     page.locator('#side .navitem',has_text='设置').first.click()
                                     page.click('[data-a=pref][data-id=models]')
                                 models_panel()
-                                page.click('#first-model [data-a=provider-edit]')
+                                page.wait_for_selector('#first-model [data-a=provider-edit]')
+                                page.click('[data-a=qx-guide]')
+                                page.click('dialog[open] [data-a=real-start]')
+                                page.click('dialog[open] [data-a=guide-key]')
                                 form=page.locator('#agent-provider')
                                 form.locator('[name=label]').fill('测试网关')
                                 form.locator('[name=base]').fill(f'http://127.0.0.1:{service.server_port}/v1')
@@ -199,7 +221,8 @@ qianxun.main() if release else desktop.start()
                                 form.locator('[name=initialModel]').select_option('example-second')
                                 form.locator('[type=submit]').click()
                                 selector='[data-agent=default] .model-select'
-                                page.wait_for_selector(selector)
+                                page.wait_for_selector('#guide-prompt')
+                                page.wait_for_selector('#mind-start input')
                                 page.reload()
                                 models_panel()
                                 page.wait_for_selector(selector)
@@ -207,6 +230,8 @@ qianxun.main() if release else desktop.start()
                                 self.assertEqual(requests,[('/v1/models','Bearer fixture-only')])
                                 self.assertEqual(page.locator(selector+' option').count(),2)
                                 self.assertFalse(calls)
+                                self.guide_study(page,url)
+                                self.assertIn(('/v1/chat/completions','example-second'),requests)
                                 self.assertFalse(errors)
                         finally:browser.close()
                 finally:
@@ -215,3 +240,76 @@ qianxun.main() if release else desktop.start()
                         process.kill()
                         raise
                 self.assertEqual(process.returncode,0,err)
+
+    def guide_study(self,page,url):
+        import os
+        def capture(name,selector):
+            if os.getenv('OT_CAPTURE_GUIDE')=='1':
+                dest=Path('.work')/(name+'.png')
+                page.wait_for_timeout(400)
+                page.locator(selector).first.screenshot(path=dest)
+        launches=[]
+        def watch(request):
+            if request.url==url+'/research' and request.method=='POST':
+                data=request.post_data_json
+                if data['op']=='launch':launches.append(data)
+        page.on('request',watch)
+        page.on('dialog',lambda d:d.accept())
+        page.click('[data-a=qx-guide]')
+        page.click('dialog[open] [data-a=real-start]')
+        page.click('dialog[open] [data-a=guide-question]')
+        page.wait_for_selector('#guide-prompt')
+        self.assertEqual(page.locator('#real-question').count(),0)
+        page.fill('#mind-start input','笔记本连接显示器后，为什么没有声音？')
+        page.fill('.study-cap input','15')
+        capture('guide-start','.mindIntro')
+        page.fill('.study-cap input','')
+        page.click('#research-setup [data-a=study-budget]')
+        page.click('dialog[open] [data-a=budget-models]')
+        page.click('dialog[open] [data-a=budget-edit][data-id=default]')
+        page.wait_for_selector('#model-cap [name=studyMoney]')
+        page.keyboard.press('Escape')
+        page.click('#real-guide [data-a=guide-question]')
+        page.click('#research-setup [data-a=study-budget]')
+        page.click('dialog[open] [data-a=qx-config]')
+        page.wait_for_selector('#qx-limit')
+        page.keyboard.press('Escape')
+        self.assertIn('显示器',page.input_value('#mind-start input'))
+        page.click('#mind-start button.primary')
+        page.wait_for_selector('#real-guide [data-a=guide-path]')
+        self.assertEqual(len(launches),1)
+        self.assertNotIn('guideCalls',launches[0])
+        self.assertNotIn('studyCalls',launches[0])
+        self.assertNotIn('fromChat',launches[0])
+        self.assertFalse(launches[0]['track'])
+        page.locator('#real-guide small',has_text='等待核对原文').wait_for(timeout=40000)
+        page.click('#live-controls [data-a=study-budget]')
+        page.wait_for_selector('dialog[open] [data-a=study-policy]')
+        capture('guide-budget','#dialog')
+        page.click('dialog[open] [data-a=study-policy]')
+        page.wait_for_selector('#policy-form')
+        for key in ('calls','until','quiet'):
+            self.assertEqual(page.input_value('#policy-form [name='+key+']'),'')
+        page.click('#policy-form [data-a=back]')
+        page.click('dialog[open] [data-a=close]')
+        page.click('#real-guide [data-a=guide-path]')
+        page.wait_for_selector('#sky')
+        page.locator('#sky .path-name',has_text='默认音频').first.wait_for()
+        page.locator('#sky .path-name',has_text='显卡').first.wait_for()
+        page.click('#real-guide [data-a=guide-pause]')
+        page.wait_for_selector('#real-guide [data-a=guide-library]')
+        page.click('#real-guide [data-a=study-budget]')
+        page.click('dialog[open] [data-a=study-policy]')
+        page.fill('#policy-form [name=calls]','15')
+        page.click('#policy-form button.primary')
+        page.wait_for_selector('dialog[open] [data-a=job-resume]')
+        page.click('dialog[open] [data-a=close]')
+        page.wait_for_selector('#real-guide [data-a=guide-library]')
+        self.assertIn('3 条路线',page.inner_text('#real-guide'))
+        if os.getenv('OT_CAPTURE_GUIDE')=='1':page.wait_for_timeout(3200)
+        capture('guide-path','body')
+        page.click('#real-guide [data-a=guide-library]')
+        page.click('#real-guide [data-a=guide-today]')
+        page.click('#real-guide [data-a=guide-finish]')
+        self.assertEqual(page.locator('#real-guide').count(),0)
+        self.assertEqual(len(launches),1)

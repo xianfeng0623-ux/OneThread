@@ -50,19 +50,53 @@ ui['review-three']=id=>{
 ui['gap-skip']=v=>{const [id,route]=v.split('|');((db.inspections??={})['skip:'+id]??=[]).push(route);save();modalBack.pop();ui['review-three'](id)};
 ui['gap-reset']=id=>{(db.inspections??={})['skip:'+id]=[];save();modalBack.pop();ui['review-three'](id)};
 ui['priority-check']=value=>{if(confirm('将优先探索这条线索并继续此课题。延伸检索会使用共享次数。'))ui.priority(value)};
+function studyStop(j){
+ const p=j.limits||{};
+ if(j.stopReason)return j.stopReason;
+ if(p.until&&p.until<=now())return '已到本题截止时间';
+ if(p.calls&&p.used>=p.calls)return '本题探索次数已用完';
+ if(p.quiet&&p.idle>=p.quiet)return '连续多轮没有新增判断';
+ if(p.sources&&p.added>=p.sources)return '新增出处已达目标';
+ return ''
+}
+ui['study-budget']=id=>{
+ const j=runs.get(id),b=serviceCaps?.budget,reason=j&&studyStop(j);
+ const failure=j?.routes.find(r=>r.status==='waiting'&&r.hint)?.hint;
+ const status=reason||failure||guideIssue(j);
+ const today=b?'今日已用 '+b.used+' / '+b.limit+' 次，剩余 '+b.remaining+' 次。其中 '+b.protected+' 次保留给指定课题。':'尚未读到今日额度，请检查后台连接。';
+ showBox('研究额度与条件','<div class="study-limits">'+
+  (status?'<p class="guide-issue" role="status">'+esc(status)+'</p>':'')+
+  (j?'<strong>'+esc(j.topic)+'</strong>'+row('study-policy',id,'本题次数与停止条件',limitLine(j)):'<p>新课题默认使用每日寻迹额度。开始后可在导图底部单独设置本题次数和截止时间。</p>')+
+  row('qx-config','','每日寻迹次数与运行时段',today)+
+  row('usage-view','','研究权限与保底比例','研究权限 · '+({no:'禁止',ask:'每次询问',auto:'允许'}[db.permissions.research]||'未设置')+'。首轮不扣寻迹次数，模型服务仍可能收费。')+
+  row('budget-models','','模型请求与费用上限','查看全局、角色和工作环节的每日请求数、每题费用。服务商余额或限流需在服务商处核对。')+
+  row('live-settings','','检索来源',(liveCfg.sites||[]).map(k=>platforms[k]||k).join('、')||'选择至少一个来源')+
+  button('budget-control','','打开探索控制','compass')+(j&&j.status!=='quota'?jobAction(j,'继续本题'):'')+'</div>')
+};
+ui['budget-control']=()=>{navigate('journey');if(guidePreparing)guideSetupBar()};
+ui['budget-models']=async()=>{
+ if(!agentCatalog)await readAgents();
+ if(!agentCatalog)return toast(agentError||'无法读取模型设置');
+ const c=agentDraft,keys=uniq(['default',...Object.keys(c.limits||{})]);
+ const titles={...Object.assign({},...Object.values(c.agents)),...c.teamNames,default:'全局默认'};
+ showBox('模型请求与费用上限','<p>按全局、角色和具体工作环节分别检查。修改后点「应用到草稿」，再点「保存分配」。</p>'+
+ keys.map(k=>row('budget-edit',k,titles[k]||k,limitSummary(c,k)||'当前未设上限')).join('')+button('research-models','','全部模型设置','settings'))
+};
+ui['budget-edit']=k=>{ui['research-models']();$('#agent-root .primary-row')?.scrollIntoView({block:'center'});ui['model-limit'](k)};
 ui['study-policy']=id=>{
  const j=runs.get(id),p=j.limits||{};
  const num=(title,k,max)=>'<label>'+title+'<input type="number" min="1" max="'+max+'" step="1" name="'+k+'" value="'+(p[k]||'')+'" placeholder="不限制"></label>';
- const time=p.until?new Date((p.until-new Date(p.until*1000).getTimezoneOffset()*60)*1000).toISOString().slice(0,16):'';
+ const time=p.until&&p.until>now()?new Date((p.until-new Date(p.until*1000).getTimezoneOffset()*60)*1000).toISOString().slice(0,16):'';
  manageForm('policy-form','本题探索设置','<b>'+esc(j.topic)+'</b><p>'+esc(limitLine(j))+'</p><label>优先方向<select name="mode">'+[['normal','综合排序'],['fill','直接补缺'],['alternative','潜在替代'],['world','自由探索']].map(([k,s])=>option(k,s,p.mode)).join('')+'</select></label>'+
  input('排除含这些词的线索，逗号分隔。仅本机匹配','exclude',(p.exclude||[]).join('，'),false,false)+
+ (studyStop(j)?'<p class="guide-issue">'+esc(studyStop(j))+'。保存后重新计数，过期的截止时间已清空。请核对后保存，再手动继续。</p>':'')+
  '<h3>满足任一条件后暂停</h3><div class="costgrid">'+num('新增独立出处','sources',5000)+num('连续无新增判断的轮数','quiet',2000)+num('本题自动探索次数','calls',100000)+'<label>截止时间<input name="until" type="datetime-local" value="'+time+'"></label></div><small>从保存时重新计数。只统计经整条结论核对且去重的独立出处，首次提问和首轮检索不扣次数。运行中的请求可能返回，达到条件后停止新派工。修改条件不会自动恢复课题。</small>',id,'保存本题设置')
 };
 document.addEventListener('submit',async e=>{
  const f=e.target;if(f.id!=='policy-form')return;
  const d=Object.fromEntries(new FormData(f)),id=f.dataset.key;
  const result=await live('study-policy',{id,policy:{mode:d.mode,exclude:d.exclude.split(/[,，]/).map(s=>s.trim()).filter(Boolean),quiet:+d.quiet,calls:+d.calls,sources:+d.sources,until:d.until?Math.floor(new Date(d.until).getTime()/1000):0}});
- if(result?.jobs){closeDialog();showJob(id,false);toast('本题设置已保存')}
+ if(result?.jobs){closeDialog();showJob(id,false);toast('已保存，暂停的课题需手动继续')}
 });
 function crewGaps(j,d,n){
  if(!j||!d.tasks?.length)return '';

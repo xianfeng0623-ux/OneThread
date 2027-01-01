@@ -31,7 +31,7 @@
 
 ## 下载 / Download
 
-[Windows 自动检查](https://github.com/xianfeng0623-ux/OneThread/actions/workflows/ci.yml) · [正式发行记录](https://github.com/xianfeng0623-ux/OneThread/releases) · [更新记录](CHANGELOG.md)
+[跟着一个问题认识一线千寻](docs/first-research.md) · [Windows 自动检查](https://github.com/xianfeng0623-ux/OneThread/actions/workflows/ci.yml) · [正式发行记录](https://github.com/xianfeng0623-ux/OneThread/releases) · [更新记录](CHANGELOG.md)
 
 **请确认发行页的 Assets 中确实有安装程序。** 从 1.1.0 及以前版本升级，请手动安装一次带更新公钥的新版。个人空间的「设置 → 版本与组件」支持每天检查、手动检查、按组件自动下载，安装仍需用户确认。早期版本可能只列出 SHA256.txt 和 GitHub 自动生成的源码压缩包。校验文件和源码压缩包都不能直接安装。候选版通过验证及维护者确认后才会发布。
 
@@ -63,7 +63,7 @@ Set-Location OneThread
 ## 使用说明 / Usage
 
 1. 安装后从开始菜单启动「一线千寻」。
-2. **新手模式**会引导接入模型、选择来源、提出自己的问题，再观察实际探索路径。真实模型调用可能收费。
+2. **新手模式**接入模型后直接在「研究」里提出自己的问题，查看导图和探索路径，暂停后浏览知识库和今日。真实模型调用可能收费。「设置 → 研究额度」管理每日额度，导图底部「额度与条件」管理单题限制。
 3. **高级模式**直接进入主界面；可在「设置 → 使用引导」切换到「离线演示」（无需模型密钥）。
 4. 主界面向上滚动进入「今日」，向下滚动进入「知识地图」。
 5. 模型接入：「设置 → 模型与 Agent」→ 填写服务名、Base URL、API Key → 获取模型 → 保存接入。

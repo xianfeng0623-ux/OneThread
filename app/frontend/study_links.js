@@ -64,6 +64,7 @@ function localOnlyPanel(){
 document.addEventListener('change',e=>{
  if(!['localOnly','localJudge'].includes(e.target.name)||!$('#mind-start'))return;
  const f=$('#mind-start').elements;$('#local-judge').hidden=!f.localOnly.checked;
+ if(f.studyCalls){f.studyCalls.disabled=f.localOnly.checked;f.studyCalls.parentElement.hidden=f.localOnly.checked}
  $('#local-scope').textContent=!f.localOnly.checked?'联网研究会把问题交给配置的研究模型，并在获准的平台检索。':f.localJudge.checked?'最多调用一次相关性复核模型，发送问题及最多 22 条候选公开摘录。配置的网关可能转发。':'仅在本机进行文字和本地向量筛选，本次不调用外部模型。'
 });
 function comparisonRows(m){

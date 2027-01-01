@@ -232,8 +232,20 @@ dialog.qx-memory-grant::backdrop{background:#020810a6}
 #trace-clock .trace-speed{display:flex;gap:6px;align-items:center;flex:none;font:13px system-ui;color:#ffe3ac}
 #trace-clock .trace-speed input{width:clamp(80px,8vw,135px);margin:0}
 #trace-clock .trace-speed output{min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
-.mode-choice,#real-question,#real-question label{display:grid;gap:14px}
-.mode-choice small,#real-question small{line-height:1.65}
+.mode-choice,.study-limits{display:grid;gap:12px}
+.guide-step,.research-setup .buttons{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
+.guide-step{justify-content:space-between;color:#ffcd83;font-size:14px;letter-spacing:1px}
+#guide-prompt{border-left:3px solid #dfa659;padding:4px 16px;background:#192334cc;margin-block:14px;text-align:left}
+#guide-prompt p{margin:2px 0 8px;line-height:1.6;font-size:15px}
+.mindIntro .study-cap:not([hidden]){margin-top:12px;display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:14px}
+.mindIntro .study-cap input{width:92px;min-width:0;padding:6px 10px;height:34px}
+.research-setup{margin-top:14px;border-top:1px solid #bb956245;padding:8px 0;text-align:left}
+.research-setup .buttons .text{color:#e9c081;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+.research-setup small,#real-guide small{line-height:1.6;display:block}
+.guide-issue{color:#ffcb8d;background:#512c2399;padding:10px 14px;border-left:2px solid #dc8657}
+#real-guide .buttons{margin-top:8px}
+#live-controls{flex-wrap:wrap}
+.mode-choice small{line-height:1.65}
 #real-guide{position:fixed;right:20px;bottom:82px;z-index:45;padding:16px 18px;background:#0c1a2bf5;border:1px solid #ad8756;color:#ffe5b4;box-shadow:0 10px 40px #0006;border-radius:8px;width:min(330px,90vw);max-height:42vh;overflow:auto}
 #real-guide p{font-size:14px;color:#e6dbcb;line-height:1.65;overflow-wrap:anywhere;margin:8px 0}
 #real-guide .buttons{display:flex;align-items:center;flex-wrap:wrap;gap:6px}

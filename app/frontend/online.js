@@ -3,7 +3,7 @@ let platforms={},liveCfg={},liveBusy=false,linkFault='',liveConnected=false,late
 const activeRoutes=j=>j.routes.filter(b=>b.status==='running');
 const pendingCount=j=>j.routes.filter(b=>['ready','waiting'].includes(b.status)).length;
 const jobTitle=j=>background?.paused&&j.status==='running'?'后台已暂停':j.status==='running'?(j.filtering?'评估相关性':activeRoutes(j).length?`${activeRoutes(j).length} 条并行探索 · ${pendingCount(j)} 条排队`:!currentInterests()?'等待设置长期方向':`待探索 ${pendingCount(j)} 条`):
- ({quota:countUsed()>=db.quota?'等待次日额度':serviceCaps?.budget?.shared===0?'仅剩指定课题保底额度':'额度已恢复，可继续',paused:'已暂停',done:j.track?'等待下次追踪':'已探索现有线索'})[j.status]||j.hint;
+ ({quota:countUsed()>=db.quota?'等待次日额度':serviceCaps?.budget?.shared===0?'仅剩指定课题保底额度':'额度已恢复，可继续',paused:j.stopReason?'已暂停 · '+j.stopReason:'已暂停',done:j.track?'等待下次追踪':'已探索现有线索'})[j.status]||j.hint;
 const routeState=b=>({pending:'待定',review:'初筛中',ready:'待探索',running:'探索中',complete:'已读',waiting:'等待重试'})[b.status]||'待核实';
 function applyJob(j){
  j.findings=j.findings.map(f=>f.readerReady?f:{...publicFinding(f),readerReady:true,pending:f.pending?publicFinding(f.pending):null,versions:f.versions?.map(publicFinding)});
@@ -72,10 +72,11 @@ function applyJob(j){
 }
 function jobAction(j,resume='继续'){
  if(j.status==='running')return button('job-pause',j.id,'暂停','pause','btn primary');
- if(j.status==='quota'&&(countUsed()>=db.quota||serviceCaps?.budget?.shared===0))return button('usage-view','','查看额度','settings','btn primary');
+ if(j.status==='quota'&&(countUsed()>=db.quota||serviceCaps?.budget?.shared===0))return button('study-budget',j.id,'调整额度','settings','btn primary');
+ if(studyStop(j))return button('study-policy',j.id,'调整停止条件','settings','btn primary');
  return button('job-resume',j.id,resume,'spark','btn primary')
 }
-ui['usage-view']=()=>{prefSection='ai';navigate('settings');$('#meter')?.scrollIntoView({block:'center'})};
+ui['usage-view']=()=>{prefSection='ai';navigate('settings');if(guidePreparing)guideSetupBar();$('#meter')?.scrollIntoView({block:'center'})};
 function jobButtons(j){
  return `<div class="buttons">${button('job',j.id,'查看路径','route')+(typeof crewButton==='function'?crewButton(j.id):'')+jobAction(j)}${j.auto?'':button('open-map',j.id,'打开导图','branch')}${button('job-sky',j.id,'星图','orbit')}</div>`
 }
@@ -181,12 +182,12 @@ async function live(op,params={}){
   if(data.atlas)atlasView={...atlasView,...data.atlas};
   const newsSitesChanged=!sameData(liveCfg?.sites,data.cfg?.sites);
   platforms=data.sites;liveCfg=data.cfg;webReady=!!data.webReady;
-  serviceCaps={realGuide:data.realGuide,vector:data.vector,budget:data.budget,load:data.load};
+  serviceCaps={studyCalls:data.studyCalls,vector:data.vector,budget:data.budget,load:data.load};
   if(data.budget&&'studyReserve' in liveCfg){
    db.studyReserve=data.budget.percent;db.studySlots=liveCfg.studySlots;db.quota=data.budget.limit
   }
   if(data.used!==db.usage[dateKey()]){db.usage[dateKey()]=data.used;updateMeter()}
-  showAllocation();updateSystem();
+  showAllocation();updateSystem();refreshResearchSetup();
   let changed=false,structural=false,sound='';
   const watching=page==='world'&&space.type==='path'&&!chronicle;
   for(const j of data.jobs){
@@ -232,7 +233,7 @@ function connectLive(){
  addEventListener('pageshow',()=>{departed=false;pulse()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pulse()})
 }
-function liveControls(m){return button('qx-case',m.id,'研究档案','book')+investigationControls(m)}
+function liveControls(m){return button('qx-case',m.id,'研究档案','book')+(runs.has(m.id)?button('study-budget',m.id,'额度与条件','time'):'')+investigationControls(m)}
 function investigationControls(m){
  const j=runs.get(m.id);
  if(j&&background?.paused)return button('global-toggle','','恢复后台','spark','btn primary')+button('job',m.id,'探索进度','route');
@@ -246,11 +247,13 @@ function allowJob(){
 async function startJob(m,branch,auto=false){
  if(!liveConnected)await live('poll');
  if(!liveConnected)return toast(linkFault||'正在连接研究服务');
+ const current=runs.get(m.id);
+ if(current&&studyStop(current))return ui['study-policy'](m.id);
  if(!allowJob())return;
  const r=branch?.route,fresh=!auto&&!branch&&!runs.has(m.id);
  if(fresh&&!serviceCaps?.budget){m.status='重启一线千寻后台后可按新版额度规则提问';save();if(activeMind()===m)mindPage();return toast(m.status)}
- const result=await (r?live('prioritize',{id:m.id,route:r}):live('launch',{topic:runs.get(m.id)?.topic||m.name,id:m.id,track:!!m.track,focus:branch?.title||'',parent:branch?.id||'root',auto,cfg:{...liveCfg,limit:db.quota,ai:true}}));
- if(result&&fresh)attachFirstSources(m);
+ const result=await (r?live('prioritize',{id:m.id,route:r}):live('launch',{topic:runs.get(m.id)?.topic||m.name,id:m.id,...(fresh&&m.studyCalls?{studyCalls:m.studyCalls}:{}),track:!!m.track,focus:branch?.title||'',parent:branch?.id||'root',auto,cfg:{...liveCfg,limit:db.quota,ai:true}}));
+ if(result&&fresh&&runs.has(m.id))attachFirstSources(mapByKey(m.id)||m);
  return result
 }
 const initialInterests='赚钱、了解世界的发展、尽量节省钱、学习思维工具';
@@ -396,7 +399,7 @@ function showJob(id,back=true){
  showBox('探索进度',`<h2>${esc(jobDisplayName(j))}</h2>${jobDisplayName(j)!==j.topic?'<small>原研究问题　'+esc(j.topic)+'</small>':''}${tag(jobTitle(j))} ${tag(j.track?'定期追踪已开启':'定期追踪已关闭','quiet')} ${j.status==='paused'?'<p>当前已暂停，即使到了追踪时间也不会启动，继续探索后才生效。</p>':''} ${tag('待判断 '+screen.length)} ${tag('留档 '+archive.length,'quiet')}
  ${button('explore-center',id,'探索中心','layers','btn primary')}
  ${j.directorPlan?'<section class="paper"><h3>历史主管计划</h3><small>'+esc(stampTime(j.directorPlan.at))+' · 对照 '+j.directorPlan.reviewed+' 条线索</small><p>'+esc(j.directorPlan.goal)+'</p><p>'+esc(j.directorPlan.known)+'</p>'+j.routes.filter(b=>b.director?.order&&['ready','running','waiting'].includes(b.status)).sort(leadOrder).map(b=>row('route-info',id+'|'+b.id,'#'+b.director.order+'　'+b.director.group,b.director.opens||b.director.why)).join('')+'</section>':''}
- ${resultsPanel(j)}<p>${esc(j.hint)}</p>${jobButtons(j)}<div class="buttons">${button('queue','map|'+id,'课题待查','branch')}${button('queue','all|'+id,'全部线索','list')}${button('job-refresh',id,'刷新进度')}</div>
+ ${resultsPanel(j)}<p>${esc(j.hint)}</p>${button('study-budget',id,'额度与条件','time')}${jobButtons(j)}<div class="buttons">${button('queue','map|'+id,'课题待查','branch')}${button('queue','all|'+id,'全部线索','list')}${button('job-refresh',id,'刷新进度')}</div>
  ${!currentInterests()?'<p>请在设置里填写长期方向，新发现的线索会暂存到判断完成。</p>':''}
  ${recent.length?'<h3>最近预探索</h3>'+recent.map(b=>row('route-info',id+'|'+b.id,b.label,leadScore(b)+' · '+leadState(b)+' · '+(b.rating.methodName?b.hint:b.rating.reason))).join(''):''}
  ${known.length?'<details><summary>已知办法的补充 · '+known.length+'</summary><p>保留出处，不占自动探索队列。出现新证据时会重新判断，也可以手动优先探索。</p>'+Array.from(methods,([name,items])=>'<h3>'+esc(name)+' · '+items.length+'</h3>'+items.map(b=>row('route-info',id+'|'+b.id,b.label,b.rating.novelty+' · '+leadScore(b))).join('')).join('')+'</details>':''}

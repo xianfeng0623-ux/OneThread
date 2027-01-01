@@ -156,12 +156,14 @@ class Frontier(Associations,Interest,Engine):
         b['scope']='world' if j['auto'] or any(r['id']==parent and r.get('scope')=='world' for r in j['front']) else 'map'
         j['front'].append(b)
         return b
-    def launch(self,id,topic,settings,track,focus='',parent='root',auto=False,*,handoff=None,guide_calls=None):
+    def launch(self,id,topic,settings,track,focus='',parent='root',auto=False,*,handoff=None,guide_calls=None,study_calls=None):
         if not re.fullmatch('[a-zA-Z0-9_-]{2,80}',id) or not re.fullmatch('[a-zA-Z0-9_-]{1,100}',parent):raise ValueError('编号无效')
         cfg=choices(settings)
         with self.lock:
             j=self.jobs.get(id)
             fresh=not j
+            if study_calls is not None and (not fresh or type(study_calls)!=int or not 1<=study_calls<=100000 or handoff or guide_calls or auto):
+                raise ValueError('仅新建普通课题可指定 1 至 100000 次后续探索上限')
             if guide_calls and not fresh:raise ValueError('该课题已存在，请勿重复创建')
             if not j:
                 j=self.new(id,topic,cfg,track,focus,parent,auto,publish=not handoff);self.blank(j)
@@ -183,6 +185,8 @@ class Frontier(Associations,Interest,Engine):
                 if not any(b['status'] in ('ready','review','pending','held') for b in j['front']):
                     eligible=[b for b in j['front'] if b['status']=='complete' and discovery.can_start(b)]
                     if eligible:self.again(eligible[-1])
+            if study_calls:
+                study_policy.configure(j,dict(calls=study_calls))
             if guide_calls:
                 study_policy.configure(j,dict(calls=guide_calls,quiet=2,until=now()+600))
                 self.log(j,'新手调查 · 限制本题后续探索，十分钟后自动暂停')
@@ -223,6 +227,10 @@ class Frontier(Associations,Interest,Engine):
         if not self.still(j,b):raise InterruptedError
         if 'error' in result:
             error=result['error']
+            if error.startswith(('本题探索次数已用完','已到本题截止时间')):
+                with self.lock:
+                    if self.still(j,b):study_policy.enforce(self,j)
+                raise InterruptedError
             if '额度' in error:
                 with self.lock:
                     if model.budget(j['cfg']['limit'])['remaining']==0 and not any(x.get('firstTurn') and x['status']=='running' for x in j['front']):self.wait_budget(j)
@@ -531,6 +539,7 @@ class Frontier(Associations,Interest,Engine):
                 b.update(status='waiting',attempts=b['attempts']+1,hint='待重试 · '+error,delay=now()+min(3600,90*(1+b['attempts'])))
                 if b['rnd'] and b['attempts']==1 and not b.get('bridge'):
                     self.raw(j,b,sample([r for r in self.read_round(j['id'],b['rnd']) if r['source'] in j['cfg']['sites']],b['q'],2))
+                if self.enabled(j):j['hint']=b['hint']
                 self.log(j,b['label']+' · '+b['hint'])
         finally:
             with self.lock:

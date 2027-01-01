@@ -232,6 +232,10 @@ function plotTrails(s){
   for(const j of runs.values())for(const r of j.routes)if(r.roamOrigin?.parentRoute)required.add(r.roamOrigin.parentRoute);
   for(const j of runs.values())for(const r of j.routes)if(r.bridge&&publicRoute(r))required.add(r.bridge.job+'|'+r.bridge.origin);
   for(const j of runs.values()){
+   // The first search can yield several independent roots. Focus the question,
+   // so every sibling and later discovery stays visible in the guided view.
+   const question=s.guideStudy===j.id&&!j.auto?make('question:'+j.id,j.topic,colors[1],{mind:j.id,study:j.id}):null;
+   if(question)studies.push(question);
    const routes=new Map(j.routes.map(b=>[b.id,b]));
    const shown=new Set();
    for(let r of j.routes){
@@ -248,7 +252,10 @@ function plotTrails(s){
    }
    for(const r of j.routes){
     const p=nodes.get(j.id+'|'+r.id);if(!p)continue;
-    attach(nodes.get(j.id+'|'+r.parent),p);
+    if(question&&r.parent==='root'&&!r.bridge){
+     if(r.plan?.label)p.label=r.plan.label;
+     attach(question,p)
+    }else attach(nodes.get(j.id+'|'+r.parent),p);
     if(!p.parent&&!p.bridge)studies.push(p)
    }
    const clusters=new Map();
@@ -490,7 +497,7 @@ function paintTrails(s,ctx,circle){
   if(s.soloKeys&&!s.soloKeys.has(p.key)||chronicle&&!chronicle.live.has(p.key))continue;
   const ratio=p.reveal?z/p.reveal:relative*2;
   p.lit=branch.has(p);p.shine=clamp((ratio-.34)/.66,0,1);
-  if(p===locked||!p.level)p.shine=1;
+  if(p===locked||!p.level||s.guideStudy&&p.parent===locked)p.shine=1;
   if(!p.visible)continue;
   if(p.reference&&!p.shine)continue;
   const major=!p.level,top=major||(!chronicle&&(p.active||p.record?.status==='ready'||p.cluster?.length>=4||s.milestones.has(p.key)))||p===locked;
@@ -545,7 +552,7 @@ function paintTrails(s,ctx,circle){
  const priority=p=>(p===locked?500:0)+(!p.level?120:p.active?76:p.reference?-5:18)+Math.log2(p.size||1)*3-p.dist/120;
  for(const p of detail.sort((a,b)=>priority(b)-priority(a))){
   const {X:x,Y:y,c}=p,root=!p.level;
-  if(relative<(small&&t.roots.length?1.68:.56)&&!root&&p!==locked||x<0||x>w||y<0||y>h)continue;
+  if(relative<(small&&t.roots.length?1.68:.56)&&!root&&p!==locked&&!(s.guideStudy&&p.parent===locked)||x<0||x>w||y<0||y>h)continue;
   const text=chronicle&&p.cluster?'线索群':p.cluster&&p.cluster.length===1?p.cluster[0].label:trailTitle(p),size=root?(small?14:17):p.reference||small?12:14;
   const maxWidth=Math.min(root?clamp(p.room*z*.88,small?125:175,330):relative<1.6?149:240,w-16);
   ctx.font=(root?700:500)+' '+size+'px "Microsoft YaHei UI",sans-serif';
@@ -611,7 +618,7 @@ function pickTrail(p,record=true){
  }
  const zoom=Math.min(96,Math.max(s.home.z*1.7,p.reveal*1.7,p.room?Math.min(s.w,s.h)*.82/p.room:3.4));
  s.hoverKey='';s.pathFocus=p.key;s.overview=false;s.lock=p.key;s.z=zoom;
- s.x=(s.w/2-p.x)*zoom;s.y=(s.h/2-p.y)*zoom;paintSky()
+ s.x=(s.w/2-p.x)*zoom;s.y=(s.h/2-p.y)*zoom;fitGuideStudy(s);paintSky()
 }
 ui['trail-focus']=key=>pickTrail(space.traces.nodes.get(key));
 ui['trail-back']=()=>{
@@ -640,6 +647,16 @@ ui['trail-more']=kind=>{
 ui['trail-pick']=key=>{closeDialog();const p=space.traces.nodes.get(key);pickTrail(p)};
 function resetSky(){
  const s=space;s.flight=null;Object.assign(s,s.home||{x:0,y:0,z:1},{overview:true,lock:'',hoverKey:'',cloudScale:1,cloudSelected:''})
+}
+function fitGuideStudy(s){
+ if(!s.guideStudy||s.type!=='path'||chronicle||s.soloKey!=='question:'+s.guideStudy||s.lock!==s.soloKey)return;
+ const root=s.traces.nodes.get(s.soloKey);if(!root)return;
+ const points=[root,...root.next],xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+ const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
+ const w=s.w>840?s.w-345:s.w,h=s.h-(s.w>840?0:Math.min(235,s.h*.42));
+ s.z=clamp(Math.min((w-104)/Math.max(1,right-left),(h-108)/Math.max(1,bottom-top)),s.minZoom,Math.min(96,s.home.z*6));
+ s.x=(s.w-left-right)*s.z/2+(w-s.w)/2;
+ s.y=(s.h-top-bottom)*s.z/2+(h-s.h)/2
 }
 function layoutSky(){
  space.flight=null;
@@ -674,6 +691,7 @@ function layoutSky(){
   if(p){s.x=anchor.dx-(p.x-w/2)*s.z;s.y=anchor.dy-(p.y-h/2)*s.z}
   else resetSky()
  }
+ fitGuideStudy(s)
 }
 function skyKey(p){return p.key||p.trail?.join('\u241F')||p.routeKey||p.e?.id||p.label}
 function aim(p,z){
@@ -755,10 +773,10 @@ function paintSky(){
  paintFields(s,ctx)
 }
 
-function openSpace(type,label='',includeExample=false,origin=true,viaCover=false,exampleView=false){
+function openSpace(type,label='',includeExample=false,origin=true,viaCover=false,exampleView=false,guideStudy=''){
  stopReplay(false);
  if(page!=='world'){if(origin)rememberSkyOrigin();else skyOrigin=null}else if(space.type!==type&&!space.exampleView&&!exampleView)threadRemember();
- const s=space;Object.assign(s,{type,viaCover,exampleView,soloKey:'',soloKeys:null,beforeSolo:null,pinnedBranch:'',cloudSelected:'',cloudScale:1,includeExample,pathFocus:'',steps:[],hoverKey:'',z:1,x:0,y:0,overview:true,lock:''});navigate('world',true);
+ const s=space;Object.assign(s,{type,viaCover,exampleView,guideStudy,soloKey:'',soloKeys:null,beforeSolo:null,pinnedBranch:'',cloudSelected:'',cloudScale:1,includeExample,pathFocus:'',steps:[],hoverKey:'',z:1,x:0,y:0,overview:true,lock:''});navigate('world',true);
  const p=label&&s.all.find(p=>p.e&&p.e.id===s.targetId&&p.label===label)||label&&s.all.find(p=>p.e&&p.label===label)||label&&s.all.find(p=>p.label===label);if(p)aim(p,type==='path'?1.4:Math.max(3.5,p.reveal*1.16))
 }
 function locateTerm(name){openSpace('area',name)}

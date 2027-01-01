@@ -233,7 +233,7 @@ ui['choose-mode']=()=>{
  '<small>可在「设置 › 使用引导」重新选择。选择模式本身不会发出模型请求。</small></div>')
 };
 function hideGuide(){clearInterval(guideTick);$('#real-guide')?.remove()}
-ui['pro-start']=()=>{qxWrite('experience','pro');hideGuide();closeDialog();firstWelcome=false;navigate('home',true)};
+ui['pro-start']=()=>{guidePreparing=false;qxWrite('experience','pro');hideGuide();closeDialog();firstWelcome=false;navigate('home',true)};
 ui['real-start']=async()=>{
  if(!hasAgentServer)return toast('请在桌面版打开真实引导');
  qxWrite('experience','beginner');
@@ -241,10 +241,10 @@ ui['real-start']=async()=>{
  if(!agentCatalog)await readAgents();
  if(!agentCatalog)return toast(agentError||'无法读取模型设置');
  const ready=allowedAgent(agentCatalog,agentCatalog.default);
- showBox('第一步　接入模型','<div class="mode-choice"><p>准备好服务商提供的 API Key 和接口地址。获取列表后勾选模型，或直接填写模型 ID。首次保存会将所选模型设为默认。</p>'+
+ showBox('01 / 06　接入模型','<div class="mode-choice"><p>准备好服务商提供的 API Key 和接口地址。获取列表后勾选模型，或直接填写模型 ID。首次保存会将所选模型设为默认。</p>'+
  '<small>密钥由 Windows 在本机加密。获取模型只联系你填写的服务，发起真实研究后可能产生费用。</small>'+
  row('guide-key','','添加模型接入','填写接口地址、API Key 并选择模型')+
- (ready?row('guide-question','','使用已接入的模型',prettyAgent(agentCatalog,agentCatalog.default)):'')+
+ (ready?row('guide-question','','使用此模型，去研究页',prettyAgent(agentCatalog,agentCatalog.default)):'')+
  row('guide-models','','模型与权限设置','检查各角色的模型、预算与授权')+'</div>')
 };
 ui['guide-key']=()=>{
@@ -252,44 +252,69 @@ ui['guide-key']=()=>{
  ui['provider-edit']('');
  const form=$('#agent-provider');if(form)form.dataset.realGuide='1'
 };
+let guidePreparing=false;
 ui['guide-models']=()=>{closeDialog();prefSection='models';navigate('settings');guideSetupBar()};
 function guideSetupBar(){
  hideGuide();
  const el=document.createElement('aside');el.id='real-guide';
- el.innerHTML='<b>接入完成后继续</b>'+button('guide-question','','提出问题','next','btn')+button('guide-hide','','稍后','','text');
+ el.innerHTML='<b>调整完成后，回到研究页</b>'+button('guide-question','','去研究','next','btn')+button('guide-hide','','稍后','','text');
  document.body.append(el)
 }
 ui['guide-question']=()=>guideQuestion();
 async function guideQuestion(){
  if(!agentCatalog)await readAgents();
  if(!agentCatalog||!allowedAgent(agentCatalog,agentCatalog.default))return ui['real-start']();
- await live('poll');hideGuide();
- const enabled=liveCfg.sites||[],models=uniq(['plan','mine','audit','decision_agent'].map(k=>resolveRole(agentCatalog,k)?.model).filter(Boolean));
- showBox('第二步　提出你的问题','<form id="real-question"><label>你想查清什么？<textarea name="topic" rows="3" maxlength="90" minlength="3" placeholder="输入一个可以公开检索的真实问题" required></textarea></label>'+
- '<p>研究模型　'+esc(models.join('、')||agentCatalog.default.model)+'</p>'+
- '<small>当前来源　'+esc(enabled.map(k=>platforms[k]||k).join('、')||'尚未设置')+'</small><div class="buttons">'+button('guide-sites','','选择平台','settings','text')+button('guide-models','','修改模型','settings','text')+'</div>'+
- '<label>本题后续探索次数上限<input type="number" min="1" max="30" name="calls" value="6" required></label><p>提交后会将问题和衍生检索词发往所选平台，授权材料交给模型。首轮不计入探索次数，服务商仍可能收费。后续达到上限或十分钟后自动暂停，不开启定期追踪。已发出的请求可能继续完成。</p>'+
- '<div role="alert"></div><button type="submit" class="btn primary">开始真实研究</button></form>');
+ if(tourState()?.id)return ui['guide-return']();
+ hideGuide();
+ guidePreparing=true;
+ navigate('mind');
+ $('#mind-start input')?.focus({preventScroll:true});
+ await live('poll');
+ refreshResearchSetup()
 }
-ui['guide-sites']=()=>{closeDialog();guideSetupBar();ui['live-settings']()};
-document.addEventListener('submit',async e=>{
- const form=e.target;if(form.id!=='real-question')return;
- e.preventDefault();
- const err=form.querySelector('[role=alert]'),topic=form.elements.topic.value.trim(),send=form.querySelector('[type=submit]');
- if(send.disabled)return;
- if(!serviceCaps?.realGuide){err.textContent='请先重启新版后台，确认能够限制本次研究的用量。';return}
- if(background?.paused){err.textContent='后台已暂停，请在探索控制中确认是否恢复。';return}
- if(!liveCfg.sites?.length||topic.length<3){err.textContent='请检查问题与启用的来源。';return}
- if(!allowJob())return;
- send.disabled=true;const id=uid();
- try{
-  const res=await live('launch',{id,topic,fromChat:true,track:false,auto:false,guideCalls:Number(form.elements.calls.value),cfg:{...liveCfg,ai:true,limit:db.quota}});
-  if(!res||!runs.has(id)){err.textContent=linkFault||'未收到创建回执，请查看研究列表。';return}
-  qxWrite('realTour',{id,step:'path'});cue('launch');
-  if(form.isConnected)closeDialog();
-  ui['guide-return']()
- }finally{send.disabled=false}
-});
+function guidePrompt(){
+ return '<div class="guide-step"><b>02 / 06　提出你的问题</b>'+button('guide-hide','','退出引导','','text')+'</div>'+
+ '<p>选一个你真的想弄明白的问题，或点击下方示例改写。确认来源与额度后，点「开始研究」。课题会保存在「我的导图」。</p>'
+}
+function guideIssue(j){
+ if(!liveConnected)return '暂时无法连接研究后台，请检查连接。';
+ if(background?.paused)return '后台已暂停。请在探索控制中确认是否恢复。';
+ if(db.permissions.research==='no')return '研究权限已关闭。请先在 AI 权限中调整。';
+ if(!liveCfg.sites?.length)return '尚未选择检索来源。请先选择平台并保存。';
+ const b=serviceCaps?.budget;
+ if(j?.status==='paused')return j.hint||'课题已暂停';
+ if(j?.status==='done')return '现有线索已查完';
+ if(b?.traceStopped)return threadData?.tracePaused?'寻迹已暂停。请在探索控制中恢复。':'当前不在寻迹时段。可在额度与时间中调整。';
+ if(b?.remaining===0)return '今天的寻迹次数已用完。首轮仍可提问，后续需等待或调整每日额度。';
+ if(j?.status==='quota'&&b?.shared===0)return '共享次数已用完，剩余次数只供指定课题使用。';
+ return background?.waiting||''
+}
+function researchSetup(){
+ const b=serviceCaps?.budget,issue=guideIssue(),sites=liveCfg.sites||[];
+ const ready=agentCatalog&&allowedAgent(agentCatalog,agentCatalog.default);
+ const names=sites.map(k=>platforms[k]||k);
+ const summary=ready?prettyAgent(agentCatalog,agentCatalog.default):'检查接入';
+ return '<div class="research-setup"><div class="buttons">'+
+ button('study-budget','',b?'今日寻迹剩余 '+b.remaining+' / '+b.limit+' 次':'查看额度','time','text')+
+ button('live-settings','','来源 · '+(names.slice(0,3).join('、')||'选择平台')+(names.length>3?' 等 '+names.length+' 个':''),'settings','text')+
+ button('research-models','','默认模型 · '+short(summary,32),'chip','text')+'</div>'+
+ (issue?'<div class="guide-issue" role="status">'+esc(issue)+button('study-budget','','查看与调整','next','text')+'</div>':'')+
+ '<small>首轮不扣寻迹次数，后续按模型请求计数。模型服务另行计费，可随时暂停本题。</small></div>'
+}
+function refreshResearchSetup(){
+ const host=$('#research-setup');if(!host||host.matches(':focus-within'))return;
+ const html=researchSetup();if(host.guideHtml!==html){host.innerHTML=html;host.guideHtml=html}
+}
+ui['research-models']=()=>{if(guidePreparing)return ui['guide-models']();prefSection='models';navigate('settings')};
+ui['guide-path']=()=>{
+ const t=tourState();if(!t?.id)return;
+ qxWrite('realTour',{...t,step:'path'});ui['guide-return']()
+};
+function guideCreated(m){
+ guidePreparing=false;
+ qxWrite('realTour',{id:m.id,step:'map'});
+ guideBar()
+}
 function guideBar(){
  hideGuide();
  const el=document.createElement('aside');el.id='real-guide';el.setAttribute('aria-label','新手引导');
@@ -298,23 +323,32 @@ function guideBar(){
   const t=tourState(),j=runs.get(t?.id);
   if(!t?.id)return hideGuide();
   const active=j&&['running','queued','waiting','quota'].includes(j.status);
-  const title={path:'03　观察探索路径',library:'04　查看知识库',today:'05　查看今日'}[t.step];
-  const caption=!j?'等待读取课题进度':t.step==='path'?((j.hint||j.status)+' · '+j.routes.length+' 条路线 · '+j.findings.length+' 项发现。'+(active?'可以点击星点查看原话，再暂停本题。':'调查已停止，已保留资料。')):
-   t.step==='library'?(j.findings.length?'当前课题已有 '+j.findings.length+' 项发现。放大星群，点击概念看出处。':'本题尚无可归档的发现。知识库保留已有资料，后续可以继续追查。'):
-   '查看真实的提醒、简报和研究变化。没有新内容时，不会生成示例。';
-  const actions=t.step==='path'?button('guide-return','','定位本题','locate','text')+
-   (active?button('guide-pause','','暂停本题','pause','btn primary'):j?button('guide-library','','去知识库','next','btn primary'):''):
+  const title={map:'03 / 06　读懂研究导图',path:'04 / 06　观察探索路径',library:'05 / 06　查看知识库',today:'06 / 06　查看今日'}[t.step];
+  const reason=j?.status==='running'&&j.routes.find(b=>b.status==='waiting')?.hint||guideIssue(j);
+  const caption=!j?'正在同步课题。如果已删除，可以重新开始引导。':t.step==='map'?
+   '中间的卡片是你的问题，分支会随着调查逐步出现。点「查看探索路径」跟着千寻走。':
+   t.step==='path'?j.routes.length+' 条路线 · '+j.findings.length+' 项发现。'+(active?'点击节点查看检索词和依据。观察一会儿，再点「暂停本题」。':'可回到导图继续追查，也可以先看看资料。'):
+   t.step==='library'?(j.findings.length?'本题已有 '+j.findings.length+' 项发现。滚轮放大星群，点击概念看出处。':'本题还没有归档材料。以后可以从研究导图继续追查。'):
+   '这里汇总研究变化、个人提醒和简报。没有新内容时可以稍后再看。';
+  const viewing=t.step==='map'||t.step==='path';
+  const actions=!j?button('guide-reset','','重新引导','','text'):viewing?
+   (t.step==='map'?button('guide-path','','查看探索路径','route','btn primary'):button('guide-return','','定位本题','locate','text'))+
+   (active?button('guide-pause','','暂停本题','pause',t.step==='path'?'btn primary':'btn'):button('guide-library','','去知识库','next','btn primary'))+
+   button('study-budget',j.id,'额度与条件','settings','text'):
    t.step==='library'?button('guide-today','','去今日','next','btn primary'):button('guide-finish','','完成引导','ok','btn primary');
-  const html='<strong>'+title+'</strong><p>'+esc(short(caption,125))+'</p><div class="buttons">'+actions+button('guide-hide','','收起','','text')+'</div>';
+  const html='<strong>'+title+'</strong><p>'+esc(short(caption,125))+'</p>'+
+   (j&&viewing?'<small>'+esc(short(j.topic,40))+' · '+esc(short(reason||j.hint||jobTitle(j),80))+'</small>':'')+
+   '<div class="buttons">'+actions+button('guide-hide','','收起','','text')+'</div>';
   if(html!==el.last&&!el.matches(':active')){const focus=el.contains(document.activeElement)&&document.activeElement.dataset.a;el.innerHTML=html;el.last=html;if(focus)el.querySelector('[data-a="'+focus+'"]')?.focus({preventScroll:true})}
  };
  draw();guideTick=setInterval(draw,1200)
 }
 ui['guide-return']=()=>{
  const t=tourState();if(!t?.id)return;
+ if(t.step==='map'&&db.minds.some(m=>m.id===t.id)){ui['open-map'](t.id);return guideBar()}
  if(t.step==='library')return ui['guide-library']();
  if(t.step==='today')return ui['guide-today']();
- space.who='both';openSpace('path');const node=space.traces.studies.find(n=>n.study===t.id)||space.all.find(n=>n.study===t.id);
+ space.who='both';openSpace('path','',false,true,false,false,t.id);const node=space.traces.studies.find(n=>n.study===t.id)||space.all.find(n=>n.study===t.id);
  if(node)traceChoice(node.key);guideBar()
 };
 ui['guide-pause']=async()=>{
@@ -332,5 +366,6 @@ ui['guide-library']=()=>{
  if(result)focusStar(result,true);guideBar()
 };
 ui['guide-today']=()=>{qxWrite('realTour',{...tourState(),step:'today'});ui['desk-enter']('today');guideBar()};
-ui['guide-hide']=()=>{hideGuide();toast('已收起引导，任务状态不变。可从设置中的使用引导继续。')};
+ui['guide-reset']=()=>{if(!liveConnected||runs.has(tourState()?.id))return toast('请先核对课题状态');qxWrite('realTour',null);hideGuide();ui['real-start']()};
+ui['guide-hide']=()=>{if(page==='world'&&space.guideStudy&&space.lock===space.soloKey)space.lock='';guidePreparing=false;$('#guide-prompt')?.remove();hideGuide();toast('已收起引导，任务状态不变。可从设置中的使用引导继续。')};
 ui['guide-finish']=()=>{qxWrite('realTour',null);qxWrite('guided',true);firstWelcome=false;hideGuide();cue('guide');toast('引导已完成，研究档案已保留')};

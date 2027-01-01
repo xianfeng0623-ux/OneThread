@@ -59,6 +59,7 @@ class Research:
         import research_space
         v['sharedWork']=[r for r in (research_space.records(self.engine,{j['id']}) if self else []) if r['kind'] in ('缺口','协作','报告','分歧','未完成')][-60:]
         v['limits']=study_policy.progress(j,True)
+        v['stopReason']=j.get('stopReason','')
         v['directorPlan']=j.get('directorPlan')
         v['filtering']=j.get('filtering',False)
         v.update(goalId=j.get('goalId',''),goalHistory=j.get('goalHistory',[]),reused=j.get('reused'),restoredFrom=j.get('restoredFrom'))
@@ -170,7 +171,11 @@ class Research:
             elif op=='atlas-restore':
                 self.atlas.restore(d.get('version'),d.get('knownAtlas'))
             elif op=='launch':
+                # Accept the legacy capped request from older frontends only.
                 guide=d.get('guideCalls')
+                calls=d.get('studyCalls')
+                if calls is not None and (type(calls)!=int or not 1<=calls<=100000 or guide is not None):
+                    raise ValueError('请输入 1 至 100000 的单题次数，或留空')
                 if guide is not None:
                     if type(guide)!=int or not 1<=guide<=30 or d.get('track') or d.get('auto') or not d.get('fromChat'):
                         raise ValueError('新手调查需要全新的单次课题，请设置 1 至 30 次后续探索上限')
@@ -185,7 +190,7 @@ class Research:
                 if 'studyReserve' in e.prefs:
                     cfg.update({k:e.prefs[k] for k in ('limit','studyReserve','studySlots')})
                 if not cfg['ai']:raise ValueError('请先授权探索模型')
-                e.launch(id,d['topic'],cfg,d.get('track',False),d.get('focus',''),d.get('parent','root'),bool(d.get('auto')),**({'guide_calls':guide} if guide else {}))
+                e.launch(id,d['topic'],cfg,d.get('track',False),d.get('focus',''),d.get('parent','root'),bool(d.get('auto')),**({'guide_calls':guide} if guide else {'study_calls':calls} if calls else {}))
             elif op=='settings':
                 cfg=choices(d['cfg'])
                 model.configure(cfg['limit'],cfg['studyReserve'])
@@ -291,7 +296,7 @@ class Research:
             if op!='sync':e.wake.set()
             rev=d.get('rev',{})
             budget=model.budget(e.prefs.get('limit',d.get('limit',500)))
-            return dict(realGuide=True,channels=self.channels.view(budget),decisions=e.decisions.view(),editorial=self.editor.state(d.get('knownEdition')),mindEdits=self.mind.state(d.get('knownPlans',{})),runtime=self.status(),budget=budget,load=e.workload(),vector=semantic_index.ready(),atlas=self.atlas.state(d.get('knownAtlas')),ids=list(e.jobs),jobs=[self.snapshot(j) for j in e.jobs.values() if j['rev']!=rev.get(j['id'])],
+            return dict(realGuide=True,studyCalls=True,channels=self.channels.view(budget),decisions=e.decisions.view(),editorial=self.editor.state(d.get('knownEdition')),mindEdits=self.mind.state(d.get('knownPlans',{})),runtime=self.status(),budget=budget,load=e.workload(),vector=semantic_index.ready(),atlas=self.atlas.state(d.get('knownAtlas')),ids=list(e.jobs),jobs=[self.snapshot(j) for j in e.jobs.values() if j['rev']!=rev.get(j['id'])],
                 webReady=src.web_search.ready(),cfg=e.prefs or choices({'ai':True}),sites={k:src.LABEL[k] for k in src.DOMESTIC+src.ABROAD},
                 used=budget['used'],fault=getattr(e,'fault',''))
     def close(self):
