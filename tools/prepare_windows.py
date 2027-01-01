@@ -1,4 +1,5 @@
 """Recreate the local Windows candidate's components. No user settings or builds."""
+import csv
 import os
 import sys
 import shutil
@@ -50,7 +51,18 @@ def dependencies(name):
             if file.suffix in ('.pyc','.pyo') or file.name in ('.env','direct_url.json'):continue
             src=source/file
             if not src.resolve().is_relative_to(source.resolve()):raise ValueError(req.name)
-            if src.is_file():copy(src,Path(name)/'Lib/site-packages'/file)
+            if not src.is_file():continue
+            rel=Path(name)/'Lib/site-packages'/file
+            copy(src,rel)
+            if file.name=='RECORD' and file.parent.name.endswith('.dist-info'):
+                # Omit pip's generated launchers and caches that we never ship.
+                with src.open(encoding='utf8',newline='') as inp:
+                    rows=[row for row in csv.reader(inp) if row and '..' not in Path(row[0]).parts
+                          and '__pycache__' not in Path(row[0]).parts
+                          and Path(row[0]).suffix not in ('.pyc','.pyo')
+                          and Path(row[0]).name not in ('.env','direct_url.json')]
+                with (DEST/rel).open('w',encoding='utf8',newline='') as out:
+                    csv.writer(out,lineterminator='\n').writerows(sorted(rows))
 
 def prepare():
     if DEST.exists() and any(DEST.iterdir()):raise ValueError('Use a fresh build directory')

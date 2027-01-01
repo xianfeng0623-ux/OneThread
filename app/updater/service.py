@@ -3,7 +3,10 @@ import json, os, shutil, subprocess, threading, time
 from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 import install_layout as env
-from . import packages as pkg
+from concurrent.futures import ThreadPoolExecutor
+from . import delta, packages as pkg
+
+patches={}
 
 ROOT=env.ROOT
 BASE=env.DATA.parent/'updates' if env.RELEASE else env.DATA/'updates'
@@ -55,50 +58,77 @@ def latest(origin):
     if len(raw)>512*1024:raise ValueError('发行清单过大')
     return verified(raw),raw
 
+def asset_url(data,item):
+    origin=pkg.origin(preferences()['mirror'] or pkg.ORIGIN)
+    tag='v'+data['version'] if env.CHANNEL=='stable' else 'beta'
+    return origin+'/download/'+tag+'/'+item['name']
+
 def plan(enabled):
     if not feed:raise ValueError('请先检查更新')
-    return pkg.plan(inventory(),feed,enabled)
+    return delta.select(pkg.plan(inventory(),feed,enabled),patches)
 
 def offer(data,p,auto):
-    global feed
+    global feed,patches
     current=inventory()
+    if auto and (p['skip']==data['version'] or current['version']==data['version']):
+        with LOCK:
+            STATE.clear()
+            STATE.update(stage='idle')
+        return
     enabled=set(current['packages'])&set(pkg.OPTIONAL)
     choice=pkg.plan(current,data,enabled)
-    feed=data
-    STATE.clear()
-    if auto and (p['skip']==data['version'] or current['version']==data['version']):
-        STATE.update(stage='idle')
-        return
-    STATE.update(stage='checked',next=data['version'],choice=choice,
-                 sizes={k:data['packages'][k]['size'] for k in pkg.OPTIONAL},
-                 notes=str(data.get('notes',''))[:750])
-    if auto and p['mode']=='download' and choice['changed']:start(choice)
+    existing=[k for k in choice['changed'] if k in current['packages']]
+    def inspect(k):
+        item=data['packages'][k]
+        try:
+            return delta.inspect(ROOT,current['packages'][k],item,asset_url(data,item))
+        except Exception:
+            # A mirror without range support needs explicit approval for the larger transfer.
+            return None
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results=dict(zip(existing,pool.map(inspect,existing)))
+    with LOCK:
+        feed=data
+        patches={k:v for k,v in results.items() if v}
+        delta.select(choice,patches)
+        STATE.clear()
+        STATE.update(stage='checked',next=data['version'],choice=choice,
+                     fallback=[k for k in existing if not results[k]],
+                     sizes={k:data['packages'][k]['size'] for k in pkg.OPTIONAL},
+                     notes=str(data.get('notes',''))[:750])
+        if auto and p['mode']=='download' and choice['changed'] and not STATE['fallback']:start(choice)
 
-def check(auto):
-    # Don't hold the settings lock during a slow network request.
+def check(auto,background=False):
     with LOCK:
         p=preferences()
         if STATE['stage'] in BUSY+('ready',):return
+        cached=False
         if auto:
             if p['mode']=='manual':return
-            age=time.time()-p.get('checked',0)
-            if 0<=age<DAY:
+            if 0<=time.time()-p.get('checked',0)<DAY:
                 if STATE['stage']!='idle':return
-                try:
-                    data=verified((BASE/'last-signed.json').read_bytes())
-                except (OSError,ValueError,KeyError,InvalidSignature):
-                    pass
-                else:
-                    if data['version']!=inventory()['version'] and p['skip']!=data['version']:
-                        offer(data,p,True)
-                    return
+                cached=True
+        STATE.clear()
         STATE.update(stage='checking',error='')
+    if background:
+        threading.Thread(target=resolve,args=(auto,p,cached),daemon=True).start()
+    else:
+        resolve(auto,p,cached)
+
+def resolve(auto,p,cached):
     try:
+        if cached:
+            try:
+                data=verified((BASE/'last-signed.json').read_bytes())
+            except (OSError,ValueError,KeyError,InvalidSignature):
+                pass
+            else:
+                offer(data,p,auto)
+                return
         data,raw=latest(pkg.origin(p['mirror'] or pkg.ORIGIN))
-        with LOCK:
-            atomic_write(BASE/'last-signed.json',raw)
-            save(dict(p,checked=int(time.time())))
-            offer(data,p,auto)
+        atomic_write(BASE/'last-signed.json',raw)
+        save(dict(p,checked=int(time.time())))
+        offer(data,p,auto)
     except Exception as exc:
         with LOCK:
             message='签名无效，已拒绝更新' if isinstance(exc,InvalidSignature) else '无法验证发行清单，请检查网络或发行源，稍后重试。'
@@ -126,24 +156,31 @@ def discard_staging(folder):
 
 def download(choice):
     try:
-        origin=pkg.origin(preferences()['mirror'] or pkg.ORIGIN)
         done=0
         def progress(n,size):
             STATE.update(progress=round((done+n)*100/max(choice['size'],1)),component=k)
         for k in choice['changed']:
             item=feed['packages'][k]
-            url=origin+'/download/'+('v'+feed['version'] if env.CHANNEL=='stable' else 'beta')+'/'+item['name']
-            pkg.fetch(url,item,CACHE,progress)
-            done+=item['size']
+            if k in patches:
+                delta.download(CACHE,patches[k],progress)
+                done+=patches[k].size
+            else:
+                pkg.fetch(asset_url(feed,item),item,CACHE,progress)
+                done+=item['size']
         STATE.update(stage='assembling',component='',progress=100)
         discard_staging(NEXT)
         try:
-            pkg.assemble(ROOT,NEXT,inventory(),feed,choice,CACHE)
+            pkg.assemble(ROOT,NEXT,inventory(),feed,choice,CACHE,patches)
             if (NEXT/'release.pub').read_bytes()!=(ROOT/'release.pub').read_bytes():
                 raise ValueError('发行公钥不一致')
         except Exception:
             discard_staging(NEXT)
             raise
+        for k in choice['changed']:
+            if k in patches:
+                for _,offset in patches[k].entries:
+                    try:delta.part_path(CACHE,patches[k],offset).unlink(missing_ok=True)
+                    except OSError:pass
         STATE.update(stage='ready')
     except Exception:
         STATE.update(stage='error',error='未能准备更新，请检查网络、磁盘和文件校验。可重试，当前版本未改变。')
@@ -178,7 +215,7 @@ def command(body,stop):
         if not is_available or knowledge_spaces.active['id']!='home':
             raise ValueError('请在安装版的个人空间操作')
         if op=='check':
-            check(bool(body.get('auto')))
+            check(bool(body.get('auto')),background=True)
             with LOCK:return describe()
         with LOCK:
             if STATE['stage'] in BUSY:return describe()
