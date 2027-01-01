@@ -1,4 +1,5 @@
 const packageLabels={speech:'视频语音识别 · Whisper',memory:'长期记忆 · Mem0',semantic:'语义检索 · BGE',node:'平台连接 · Node.js'};
+const componentNames={...packageLabels,core:'主程序',engine:'运行环境',libraries:'基础库',connectors:'平台采集'};
 let updateToken=0;
 async function updater(op,fields={}){
  const response=await fetch('/updates',{method:'POST',headers:{'Content-Type':'application/json','X-Shiwen':'1'},body:JSON.stringify({op,...fields})});
@@ -55,22 +56,24 @@ async function showUpdates(op,params={}){
   ${!s.available?'<p>当前构建没有启用在线更新。请使用经过校验的安装包升级。</p>':''}
   ${p.checked?'<small>最近成功检查　'+esc(new Date(p.checked*1000).toLocaleString('zh-CN',{hour12:false}))+'</small>':''}
   ${op==='save'?'<p role="status">更新设置已保存</p>':''}
-  ${stage==='checking'?'<p>正在核对发行清单与签名…</p>':''}
+  ${stage==='checking'?'<p>正在核对发行签名和文件差异，可关闭此窗口…</p>':''}
   ${stage==='checked'&&s.version===s.next?'<p>已是最新版本，可按需调整组件。</p>':''}
   ${s.next&&s.next!==s.version?'<p>发行版本　'+esc(s.next)+'</p><p>'+esc(s.notes)+'</p>':''}
   <section class="qx-components">${Object.entries(packageLabels).map(([id,title])=>`<label class="setting">
    <input type="checkbox" data-module="${id}" ${(c?c.wanted.includes(id):id in s.components)?'checked':''} ${stage==='checked'?'':'disabled'}>${title}
-   <small>${id in s.components?'已安装':'未安装'}　${s.sizes?fmt(s.sizes[id]):''}</small></label>`).join('')}</section>
+   <small>${id in s.components?'已安装':'未安装'}　${s.sizes?'整包 '+fmt(s.sizes[id]):''}</small></label>`).join('')}</section>
   <small>卸载可选组件会停用对应能力，已收集的资料继续保留。组件大小为压缩包体积。</small>
+  ${s.fallback?.length?'<p role="alert">无法读取以下组件的文件索引，已暂停自动下载。可重新检查或确认整包下载。'+s.fallback.map(k=>esc(componentNames[k])).join('、')+'</p>':''}
+  ${c?.fileCount!==undefined?'<p>文件级更新 · 新增或变更 '+c.fileCount+' 个文件，移除 '+c.deletedCount+' 个旧文件'+(c.fullComponents.length?'，另下载整包 '+c.fullComponents.map(k=>esc(componentNames[k])).join('、'):'')+'</p><small>检查时已读取 '+fmt(c.indexBytes)+' 索引。下方大小为更新内容，已缓存的部分会复用。</small>':''}
   ${c?'<p>需要下载 '+fmt(c.size)+(c.removed.length?'　移除 '+c.removed.map(k=>packageLabels[k]).join('、'):'')+'</p>':''}
-  ${stage==='downloading'?'<progress max="100" value="'+s.progress+'"></progress> '+esc(packageLabels[s.component]||'准备更新')+' '+s.progress+'%':''}
+  ${stage==='downloading'?'<progress max="100" value="'+s.progress+'"></progress> '+esc(componentNames[s.component]||'准备更新')+' '+s.progress+'%':''}
   ${stage==='assembling'?'<p><progress></progress> 正在组装并校验文件，可能需要几分钟，请勿退出。</p>':''}
   ${stage==='ready'?'<p>已完成校验。请保存编辑并退出其他知识空间，再重启安装。</p>':''}
   ${stage==='restarting'?'<p>正在退出后台，请关闭旧窗口，等待新版本启动。</p>':''}
   ${s.error?'<p role="alert">'+esc(s.error)+'</p>':''}
   ${s.available&&!busy&&stage!=='restarting'?`<div class="buttons">
   ${stage==='ready'?act('apply','重启并安装'):act('check','检查更新')}
-  ${stage==='checked'&&(c.size||c.removed.length)?act('prepare','准备所选变更'):''}
+  ${stage==='checked'&&(c.changed.length||c.removed.length)?act('prepare','准备所选变更'):''}
   ${stage==='checked'&&s.next!==s.version?act('skip','跳过此版本'):''}
   ${s.rollback?act('rollback','恢复上一版'):''}</div>
   <label>更新方式<select id="ot-policy">${Object.entries(modes).map(([v,t])=>option(v,t,p.mode)).join('')}</select></label>

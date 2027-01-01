@@ -46,17 +46,21 @@ def verify(envelope,public,channel):
                 re.fullmatch('[A-Za-z0-9][A-Za-z0-9._-]+',item['name'])):raise ValueError('文件清单无效')
     return m
 
-def checked_path(base,name):
+def safe_name(name):
     path=PureWindowsPath(name)
     if not name or path.as_posix()!=name or name=='.' or path.is_absolute() or path.drive or path.root or '..' in path.parts or ':' in name or '\\' in name or any(
         p.endswith((' ','.')) or PureWindowsPath(p).is_reserved() for p in path.parts):
         raise ValueError('非法组件路径')
+
+def checked_path(base,name):
+    safe_name(name)
     out=base/name
     if not out.resolve().is_relative_to(base.resolve()):raise ValueError('组件路径越界')
     return out
 
-def remote(url,offset=0):
+def remote(url,offset=0,end=None):
     headers={'Range':f'bytes={offset}-'} if offset else {}
+    if end is not None:headers={"Range":f"bytes={offset}-{end}","Accept-Encoding":"identity"}
     response=build_opener(ProxyHandler({})).open(Request(url,headers=headers),timeout=45)
     if urlsplit(response.url).scheme!='https':
         response.close()
@@ -111,23 +115,27 @@ def plan(local,feed,enabled):
     return dict(wanted=wanted,changed=changed,removed=sorted(set(local['packages'])-set(wanted)),
                 size=sum(feed['packages'][k]['size'] for k in changed))
 
-def assemble(root,stage,local,feed,choice,cache):
+def assemble(root,stage,local,feed,choice,cache,patches=None):
+    from . import delta
     stage.mkdir()
     if (root/'.onethread-install').is_file():shutil.copyfile(root/'.onethread-install',stage/'.onethread-install')
     installed={k:feed[k] for k in ('version','channel','app','schema')}
     installed['packages']={}
     for k in choice['wanted']:
         item=feed['packages'][k]
-        if k in choice['changed']:
+        patch=(patches or {}).get(k)
+        if patch and patch.item!=item:raise ValueError('文件计划与发行清单不一致')
+        if k in choice['changed'] and not patch:
             files=unpack(cache/item['sha256'],stage,item)
         else:
-            files=local['packages'][k]['files']
+            files=dict(patch.reuse if patch else local['packages'][k]['files'])
             for name,expected in files.items():
                 src=checked_path(root,name)
                 dst=checked_path(stage,name)
                 dst.parent.mkdir(parents=True,exist_ok=True)
                 with src.open('rb') as old,dst.open('xb') as new:shutil.copyfileobj(old,new,512*1024)
                 if digest(dst)!=expected:raise ValueError('本机组件已改变，请用完整安装包修复')
+            if patch:files.update(delta.expand(cache,patch,stage))
         if hashlib.sha256(canonical(files)).hexdigest()!=item['tree']:raise ValueError('组件文件清单不一致')
         installed['packages'][k]=dict(item,files=files)
     (stage/'installed.json').write_bytes(canonical(installed))
