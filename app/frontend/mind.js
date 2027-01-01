@@ -1,14 +1,16 @@
-let mindId='',selected='',draftMind='',mindBusy=new Set(),undoMaps=new Map(),activeTrace=false;
+let mindId='',selected='',draftMind='',draftCalls='',mindBusy=new Set(),undoMaps=new Map(),activeTrace=false;
 const activeMind=()=>db.minds.find(t=>t.id===mindId),nodeBy=(m,id)=>m.nodes.find(n=>n.id===id);
 function mindPage(){
  watch?.disconnect();const m=activeMind();
  if(!m){
  screen.innerHTML=`<div class="wrap case-desk"><section class="mindIntro">${detectiveSketch()}<div class="eyebrow">${I('branch')} 思维导图　 /　 顺藤摸瓜</div>
  <h1>从一个问题开始</h1><p>从原始材料里找线索，按解决办法整理成图。每条路线都可以接着查。</p>
+ ${guidePreparing?'<div id="guide-prompt">'+guidePrompt()+'</div>':''}
  ${seedPanel()}<form id="mind-start"><input maxlength="160" name="question" value="${esc(draftMind)}" required placeholder="想深入了解什么？" aria-label="研究主题"><button class="btn primary">开始研究 ${I('arrow')}</button></form>
  <div class="chips">${['如何免费获取可用的 Token？','本地语音识别怎么选？','知识图谱怎样帮助检索？'].map(v=>button('example',v,v,'','chip')).join('')}</div>
  ${isDesk?localOnlyPanel():''}
- <small>${isDesk?'直接问答和新问题首轮不扣次数，后续自动探索每天 '+db.quota+' 次':modelHint()}</small></section>
+ ${isDesk&&!studySeed?'<label class="study-cap">本题后续探索上限<input type="number" name="studyCalls" form="mind-start" min="1" max="100000" step="1" placeholder="可选" value="'+esc(draftCalls)+'"> 次　<small>留空跟随每日额度</small></label>':''}
+ ${isDesk?'<div id="research-setup">'+researchSetup()+'</div>':'<small>'+modelHint()+'</small>'}</section>
  <div class="hrow"><h2>我的导图 <small style="display:inline">${db.minds.length}</small></h2>${button('nav','topics','我的主题','folder','text')}</div>
  <div class="grid two">${db.minds.map(map=>`<article class="panel pad case-file"><span class="file-id">${fileNumber(map.id)}</span><div class="hrow">${tag(map.track?'定期追踪已开启':'手动更新',map.track?'':'quiet')}<div class="map-actions">${button('map-title',map.id,'改标题','edit','text')+ib('map-delete',map.id,'trash','删除导图')}</div></div>
  <button class="note-main" ${act('open-map',map.id)}><h2>${esc(map.name)}</h2><p>${esc(map.status)}${map.track&&runs.get(map.id)?.status==='paused'?' · 暂停期间不自动启动':''}</p></button><small>${date(map.at,true)}　·　${map.nodes.length} 张卡片${map.solution?'　·　按路线归类':''}</small>
@@ -26,7 +28,39 @@ function mindPage(){
  const board=$('#board');drawBoard();bindBoard(board);
  watch=new ResizeObserver(()=>{if(board.isConnected&&(m.size?.[0]!==board.clientWidth||m.size?.[1]!==board.clientHeight)){drawBoard()}});watch.observe(board)
 }
-document.addEventListener('input',e=>{if(e.target.matches('#mind-start input'))draftMind=e.target.value});
+document.addEventListener('input',e=>{if(e.target.matches('#mind-start input'))draftMind=e.target.value;if(e.target.matches('.study-cap input'))draftCalls=e.target.value});
+// The guide observes the same submission as an ordinary online study. Only
+// material-backed and local maps need to seed cards before the engine replies.
+async function beginStudy(form,topic){
+ const guided=guidePreparing,submit=form.querySelector('button.primary'),studyCalls=Number(form.elements.studyCalls?.value||0);
+ if(submit.disabled)return;
+ submit.disabled=true;
+ try{
+  if(!liveConnected)await live('poll');
+  if(!form.isConnected){if(!liveConnected)toast('后台未连接，请稍后再试');return}
+  if(guided&&(!agentCatalog||!allowedAgent(agentCatalog,agentCatalog.default)))return ui['real-start']();
+  if(!liveConnected||background?.paused||db.permissions.research==='no'||!liveCfg.sites?.length){
+   return ui['study-budget']('')
+  }
+  const existing=[...runs.values()].find(j=>!j.auto&&j.topic.trim().toLowerCase()===topic.toLowerCase());
+  if(guided&&existing){
+   showBox('已有同名课题','<p>不会重复建题或恢复已暂停的研究。</p>'+button('guide-existing',existing.id,'用原课题继续引导','branch')+button('close','','换个问题','','text'));return
+  }
+  const id=uid();
+  if(studyCalls&&!serviceCaps?.studyCalls)return toast('请先从托盘退出并重新启动新版后台，才能应用本题上限');
+  const res=await startJob({id,name:topic,track:false,studyCalls});
+  const m=mapByKey(id);
+  if(!res||!runs.has(id)||!m){
+   if(linkFault&&form.isConnected)showBox('未能确认研究已开始','<p>'+esc(linkFault)+'</p><p>请先在我的导图中核对是否已创建，再重试。</p>'+button('study-budget','','检查额度与来源','settings'));
+   return
+  }
+  if(draftMind.trim()===topic){draftMind='';draftCalls=''}
+  log('新建导图 · '+topic);
+  if(page==='mind'&&!mindId)ui['open-map'](id);
+  if(guided&&guidePreparing)guideCreated(m)
+ }finally{submit.disabled=false}
+}
+ui['guide-existing']=id=>{const m=mapByKey(id);if(m&&runs.has(id)){ui['open-map'](id);guideCreated(m)}};
 function initMap(q,localOnly=false,review=false,seed=null){
  const m={name:q,localOnly,id:uid(),at:now(),status:'从已有材料寻找线索',track:false,nodes:[{id:'root',title:q,desc:'',parent:'',proof:[],origin:'我'}],journal:[],ignored:[],runs:0};
  m.localJudge=review;
@@ -38,7 +72,7 @@ function initMap(q,localOnly=false,review=false,seed=null){
   for(const k of m.carriedRefs){const n=byId[k];if(n)m.nodes.push({id:uid(),parent:'root',manual:true,origin:'我',title:refTitle(n),desc:n.claim,proof:[k]})}
   studySeed=null
  }
- db.minds.unshift(m);cue('fileNew');draftMind='';log('新建导图 · '+q);ui['open-map'](m.id);research(m,null,false)
+ db.minds.unshift(m);cue('fileNew');draftMind='';draftCalls='';log('新建导图 · '+q);ui['open-map'](m.id);research(m,null,false)
 }
 function mapSnapshot(m){undoMaps.set(m.id,JSON.stringify(m))}
 function mapSaved(m,note,manual=true){
@@ -152,7 +186,13 @@ function underNode(m,n){
 function commitEdit(m,note,fit=true){delete m.overview;if(fit)m.camera=null;closeDialog();mapSaved(m,note)}
 document.addEventListener('submit',e=>{
  const f=e.target,fields=Object.fromEntries(new FormData(f)),m=activeMind();
- if(f.id==='mind-start'&&fields.question?.trim()){initMap(fields.question.trim(),fields.localOnly==='on',fields.localJudge==='on',studySeed);return}
+ if(f.id==='mind-start'&&fields.question?.trim()){
+  if(guidePreparing&&fields.localOnly==='on')return toast('这次引导需要联网研究。取消「只查本机资料」，或退出引导后使用本机模式。');
+  if(isDesk&&fields.localOnly!=='on'&&!studySeed&&(guidePreparing||db.permissions.research!=='no')){
+   beginStudy(f,fields.question.trim());return
+  }
+  initMap(fields.question.trim(),fields.localOnly==='on',fields.localJudge==='on',studySeed);return
+ }
  if(!m)return;
  const n=currentNode();
  if(f.id==='node-form'&&fields.title?.trim()){

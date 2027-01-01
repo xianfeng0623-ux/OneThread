@@ -22,6 +22,8 @@ class Limits(unittest.TestCase):
         with ThreadPoolExecutor(8) as pool:
             self.assertEqual(sum(pool.map(reserve,range(24))),4)
         self.assertTrue(policy.cause(j))
+        with meter.scope_meter(j),meter.charging('study'):
+            self.assertIn('本题探索次数已用完',meter.blocked_reason(500))
         with meter.scope_meter(j),meter.charging('question'):
             self.assertTrue(meter.reserve('first',500)[1])
             self.assertTrue(meter.reserve('chat',500)[1])

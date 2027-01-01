@@ -155,6 +155,17 @@ class TestDecisions(unittest.TestCase):
         from decision_agent import mix_target
         self.assertEqual(mix_target(choices({'newShare':25,'decisionWindow':8}))['open'],2)
 
+    def test_regular_study_has_only_requested_stop_rules(self):
+        cfg=dict(ai=True,sites=['bilibili'])
+        for bad in (True,0,-1,100001,'15'):
+            with self.assertRaises(ValueError):
+                self.e.launch('bad','测试课题',cfg,False,study_calls=bad)
+            self.assertNotIn('bad',self.e.jobs)
+        j=self.e.launch('normal','扬声器',cfg,False,study_calls=15)
+        self.assertEqual([j['studyPolicy'][k] for k in ('calls','quiet','until')],[15,0,0])
+        with self.assertRaises(ValueError):
+            self.e.launch('normal','扬声器',cfg,False,study_calls=18)
+
     def test_single_guide_job_has_its_own_stop_condition(self):
         j=self.e.launch('tour','桥梁设计',dict(ai=True,sites=['bilibili']),False,guide_calls=6)
         self.assertFalse(j['track'])

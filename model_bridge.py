@@ -119,6 +119,21 @@ def per_study(scope):
         row=con.execute('SELECT calls FROM study_meter WHERE scope=?',(scope,)).fetchone()
         return row[0] if row else 0
 
+def blocked_reason(limit):
+    lane=_lane.get()
+    if lane=='roam':return '巡游已暂停或额度用尽'
+    scope=_research.get()
+    if scope and lane!='question':
+        name,cap,until=scope
+        import time
+        if until and time.time()>=until:return '已到本题截止时间，请调整本题停止条件'
+        if cap and per_study(name)>=cap:return '本题探索次数已用完，请调整本题停止条件'
+    wallet=budget(limit)
+    if wallet.get('traceStopped'):return '寻迹已暂停或不在运行时段'
+    if not wallet['remaining']:return '今日探索额度已用完'
+    if lane=='background' and not wallet['shared']:return '仅剩指定课题保底额度'
+    return '探索额度已变更，请重新检查'
+
 def reserve(kind,limit,route=None):
     with ledger() as con:
         day=dt.date.today().isoformat()
@@ -202,9 +217,7 @@ def run(kind,data,limit,*,override=None):
         with service_slot(route,kind,prompt,data), flash.connect(route) as client:
             usage,allowed=reserve(kind,limit,route)
             if not allowed:
-                if _lane.get()=='roam':return {'error':'巡游已暂停或额度用尽','used':usage}
-                if budget(limit).get('traceStopped'):return {'error':'寻迹已暂停或不在运行时段','used':usage}
-                return {'error':'仅剩指定课题保底额度' if budget(limit)['remaining'] else '今日探索额度已用完','used':usage}
+                return {'error':blocked_reason(limit),'used':usage}
             value,meta=flash.ask(client,prompt,data,chat=kind=='chat',tokens=token_limit,target=route)
         if kind=='interest' and data.get('candidates') and isinstance(value.get('items'),list):
             # Statements need only a relation. Missing lead fields must not silently revert to legacy scores.
@@ -232,7 +245,7 @@ def run(kind,data,limit,*,override=None):
         response=getattr(e,'response',None)
         code=response.status_code if response is not None else None
         reason={400:'模型拒绝了参数，请检查模型 ID、接口格式和思考强度',401:'请检查接入密钥',403:'服务拒绝访问',
-                404:'请检查接口地址和模型 ID',422:'请检查思考参数与接口格式',429:'服务限流或额度不足'}.get(code)
+                404:'请检查接口地址和模型 ID',422:'请检查思考参数与接口格式',429:'模型服务商限流或余额不足，请检查服务商账户'}.get(code)
         if data.get('attachedImages') and code in (400,415,422):
             reason='当前服务不接受图片或所选参数，请改为本机识字或切换视觉模型'
         if code:reason=(reason or '模型服务未完成请求')+' · HTTP '+str(code)
@@ -284,7 +297,7 @@ def _dispatch(con,day,kind,route):
             sql+=' AND '+('team' if key==route['team'] else 'kind')+'=?'
             args.append(key)
         if con.execute(sql,args).fetchone()[0]>=gate['daily']:
-            raise agent_models.ConfigError('已达所选模型的每日请求上限，未扣探索额度')
+            raise agent_models.ConfigError('已达所选模型的每日请求上限，请检查模型调用限制')
     study=(_research.get() or ('',))[0].split('/',1)[0]
     service_cost.authorize(con,day,kind,route,study)
     row=con.execute("""INSERT INTO service_use(day,sent,kind,team,provider,model,effort,source,status)
